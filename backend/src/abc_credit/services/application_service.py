@@ -18,11 +18,13 @@ from abc_credit.db.session import (
 from abc_credit.schemas.applications import ApplicationStatus, SupportedLocale
 from abc_credit.schemas.questionnaire import AnswerInput, AnswerValue, QuestionId, QuestionResponse
 from abc_credit.services.questionnaire import (
-    QUESTION_IDS,
-    QUESTIONNAIRE,
     InvalidAnswerError,
     known_answers,
     localize_question,
+    next_question,
+    relevant_answers,
+    required_question_ids,
+    total_questions,
     validate_answer,
     validate_answer_set,
 )
@@ -115,23 +117,17 @@ class ApplicationService:
         """Return the first unanswered question in the application's locale."""
 
         record = self.get(application_id)
-        next_definition = next(
-            (
-                question
-                for question in QUESTIONNAIRE
-                if question.question_id not in record.answers
-            ),
-            None,
-        )
+        answers = record.answers
+        next_definition = next_question(answers)
         question = (
-            localize_question(next_definition, record.locale, self._reference_data)
+            localize_question(next_definition, record.locale, self._reference_data, answers)
             if next_definition is not None
             else None
         )
         return QuestionnaireProgress(
             application=record,
-            answered_questions=len(record.answers),
-            total_questions=len(QUESTIONNAIRE),
+            answered_questions=len(answers),
+            total_questions=total_questions(answers),
             question=question,
         )
 
@@ -159,12 +155,14 @@ class ApplicationService:
             )
             for answer in answers
         }
-        validate_answer_set({**existing.answers, **validated})
+        merged = {**existing.answers, **validated}
+        validate_answer_set(merged, self._reference_data)
+        merged = relevant_answers(merged)
         try:
             self._repository.save_answers(
                 application_id,
                 validated,
-                required_questions=QUESTION_IDS,
+                required_questions=required_question_ids(merged),
             )
         except RepositoryNotFoundError as error:
             raise ApplicationNotFoundError(str(application_id)) from error
@@ -184,8 +182,9 @@ class ApplicationService:
             created_at=_ensure_utc(application.created_at),
             updated_at=_ensure_utc(application.updated_at),
             next_action=application.next_action,
-            answers=known_answers(
-                [(answer.question_id, answer.value) for answer in application.answers]
+            # Answers to questions that no longer apply (or legacy questions) are ignored.
+            answers=relevant_answers(
+                known_answers([(answer.question_id, answer.value) for answer in application.answers])
             ),
         )
 

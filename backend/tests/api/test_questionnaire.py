@@ -21,17 +21,19 @@ def create_application(api: TestClient, locale: str = "en-IN") -> str:
 
 
 VEHICLE = "APACHE 200 4V 1CH - R MODE BSVI"
-LEGACY_QUESTIONS = {"qualifications", "employment_type", "gender", "resident_type", "net_salary"}
+LEGACY_QUESTIONS = {"qualifications", "gender", "resident_type"}
 
 
 def valid_answers() -> list[dict[str, int | str]]:
     return [
         {"question_id": "age", "value": 30},
         {"question_id": "pincode", "value": "110001"},
+        {"question_id": "vehicle_type", "value": "MC"},
         {"question_id": "vehicle", "value": VEHICLE},
         {"question_id": "vehicle_price", "value": 150_000},
         {"question_id": "loan_amount", "value": 100_000},
         {"question_id": "past_loans_active", "value": "NO_PAST_LOANS"},
+        {"question_id": "employment_type", "value": "SAL"},
     ]
 
 
@@ -45,7 +47,7 @@ def test_returns_first_question_with_validation_metadata() -> None:
     payload = response.json()
     assert payload["status"] == "STARTED"
     assert payload["answered_questions"] == 0
-    assert payload["total_questions"] == 6
+    assert payload["total_questions"] == 8
     assert payload["question"] == {
         "question_id": "age",
         "prompt": "What is your age?",
@@ -71,6 +73,7 @@ def test_uses_application_locale_for_prompts_and_choices() -> None:
             "answers": [
                 {"question_id": "age", "value": 35},
                 {"question_id": "pincode", "value": "560002"},
+                {"question_id": "vehicle_type", "value": "MC"},
                 {"question_id": "vehicle", "value": VEHICLE},
                 {"question_id": "vehicle_price", "value": 150_000},
                 {"question_id": "loan_amount", "value": 100_000},
@@ -106,7 +109,7 @@ def test_saves_answers_and_returns_first_unanswered_question() -> None:
     assert payload["status"] == "COLLECTING_INFORMATION"
     assert payload["answered_questions"] == 2
     assert payload["next_action"] == "answer_questions"
-    assert payload["question"]["question_id"] == "vehicle"
+    assert payload["question"]["question_id"] == "vehicle_type"
     # Strip the random UUID first; it can contain digits by chance.
     body = response.text.replace(application_id, "")
     assert "560002" not in body
@@ -115,7 +118,7 @@ def test_saves_answers_and_returns_first_unanswered_question() -> None:
     assert application["status"] == "COLLECTING_INFORMATION"
 
 
-def test_completing_questionnaire_moves_to_verification() -> None:
+def test_completing_questionnaire_is_ready_to_submit_without_identity_checks() -> None:
     api = client()
     application_id = create_application(api)
 
@@ -127,15 +130,15 @@ def test_completing_questionnaire_moves_to_verification() -> None:
     assert response.status_code == 200
     assert response.json() == {
         "application_id": application_id,
-        "status": "AWAITING_VERIFICATION",
-        "answered_questions": 6,
-        "total_questions": 6,
-        "next_action": "verify_identity",
+        "status": "READY_FOR_REVIEW",
+        "answered_questions": 8,
+        "total_questions": 8,
+        "next_action": "review_and_submit",
         "question": None,
     }
     application = api.get(f"/api/v1/applications/{application_id}").json()
-    assert application["status"] == "AWAITING_VERIFICATION"
-    assert application["next_action"] == "verify_identity"
+    assert application["status"] == "READY_FOR_REVIEW"
+    assert application["next_action"] == "review_and_submit"
 
 
 @pytest.mark.parametrize(
@@ -224,7 +227,7 @@ def test_answers_cannot_change_after_questionnaire_completion() -> None:
     )
 
     assert response.status_code == 409
-    assert response.json()["detail"].endswith("AWAITING_VERIFICATION")
+    assert response.json()["detail"].endswith("READY_FOR_REVIEW")
 
 
 def test_vehicle_price_is_asked_before_loan_amount_and_ltv_is_never_asked() -> None:
@@ -317,7 +320,7 @@ def test_legacy_questions_are_not_asked_or_accepted() -> None:
     assert response.status_code == 422
 
 
-def test_vehicle_question_lists_catalogue_choices() -> None:
+def test_vehicle_question_lists_only_models_of_the_chosen_type() -> None:
     api = client()
     application_id = create_application(api)
     api.patch(
@@ -326,6 +329,7 @@ def test_vehicle_question_lists_catalogue_choices() -> None:
             "answers": [
                 {"question_id": "age", "value": 30},
                 {"question_id": "pincode", "value": "560002"},
+                {"question_id": "vehicle_type", "value": "MC"},
             ]
         },
     )
@@ -337,9 +341,66 @@ def test_vehicle_question_lists_catalogue_choices() -> None:
     values = [choice["value"] for choice in question["choices"]]
     assert VEHICLE in values
     assert values == sorted(values)
-    catalogue = api.get("/api/v1/reference/vehicles").json()
-    assert [vehicle["value"] for vehicle in catalogue["vehicles"]] == values
-    assert catalogue["count"] == len(values)
+    catalogue = api.get("/api/v1/reference/vehicles").json()["vehicles"]
+    motorcycles = [vehicle["value"] for vehicle in catalogue if vehicle["product_code"] == "MC"]
+    assert values == motorcycles
+    assert len(values) < len(catalogue)
+
+
+def test_vehicle_must_match_the_chosen_type() -> None:
+    api = client()
+    application_id = create_application(api)
+
+    response = api.patch(
+        f"/api/v1/applications/{application_id}/answers",
+        json={"answers": [
+            {"question_id": "age", "value": 30},
+            {"question_id": "pincode", "value": "560002"},
+            {"question_id": "vehicle_type", "value": "SC"},
+            {"question_id": "vehicle", "value": VEHICLE},
+        ]},
+    )
+
+    assert response.status_code == 422
+    assert response.json() == {"detail": "vehicle must match the chosen vehicle_type"}
+
+
+@pytest.mark.parametrize(
+    ("active_loans", "follow_up", "other"),
+    [("NO_PAST_LOANS", "employment_type", "net_salary"), ("PAST_LOANS_ACTIVE", "net_salary", "employment_type")],
+)
+def test_follow_up_question_depends_on_active_loan_answer(active_loans: str, follow_up: str, other: str) -> None:
+    api = client()
+    application_id = create_application(api)
+    first_seven = [answer for answer in valid_answers() if answer["question_id"] != "employment_type"]
+    first_seven[-1] = {"question_id": "past_loans_active", "value": active_loans}
+
+    progress = api.patch(
+        f"/api/v1/applications/{application_id}/answers", json={"answers": first_seven}
+    ).json()
+
+    assert progress["question"]["question_id"] == follow_up
+    assert progress["total_questions"] == 8
+    assert progress["status"] == "COLLECTING_INFORMATION"
+    wrong_branch = api.patch(
+        f"/api/v1/applications/{application_id}/answers",
+        json={"answers": [{"question_id": other, "value": "SAL" if other == "employment_type" else 30_000}]},
+    )
+    assert wrong_branch.status_code == 422
+    assert wrong_branch.json() == {"detail": f"{other} does not apply to the earlier answers"}
+
+
+def test_follow_up_cannot_be_answered_before_the_active_loan_question() -> None:
+    api = client()
+    application_id = create_application(api)
+
+    response = api.patch(
+        f"/api/v1/applications/{application_id}/answers",
+        json={"answers": [{"question_id": "net_salary", "value": 30_000}]},
+    )
+
+    assert response.status_code == 422
+    assert response.json() == {"detail": "net_salary does not apply to the earlier answers"}
 
 
 def test_vehicle_answer_must_match_catalogue_exactly_after_trimming() -> None:

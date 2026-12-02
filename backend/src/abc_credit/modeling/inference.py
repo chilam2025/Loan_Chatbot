@@ -21,6 +21,7 @@ def load_model(path):
         "catboost-pincode-prefix-f1-v1",
         "catboost-minimal-v1",
         "catboost-minimal-v2",
+        "catboost-minimal-v3",
     }
 
     if metadata["model_version"] not in supported_versions:

@@ -17,10 +17,12 @@ VEHICLE = "APACHE 200 4V 1CH - R MODE BSVI"
 ANSWERS = {
     QuestionId.AGE: 30,
     QuestionId.PINCODE: "110001",
+    QuestionId.VEHICLE_TYPE: "MC",
     QuestionId.VEHICLE: VEHICLE,
     QuestionId.VEHICLE_PRICE: 130_000,
     QuestionId.LOAN_AMOUNT: 100_000,
     QuestionId.PAST_LOANS_ACTIVE: "NO_PAST_LOANS",
+    QuestionId.EMPLOYMENT_TYPE: "SAL",
 }
 
 
@@ -39,8 +41,9 @@ def test_payload_matches_the_ten_field_contract(reference) -> None:
     assert payload["Final_Tier"] == "01 Megapolis (A)"
     assert payload["PAST_LOANS_ACTIVE"] == "NO_PAST_LOANS"
     assert payload["Make_Code"] == "APACHE"
-    for removed in ("Gender", "Net_salary", "Qualifications", "Employment_Type", "Resident_Type"):
-        assert removed not in payload
+    # Follow-up answers are stored with the application, never sent to the model.
+    for not_scored in ("Gender", "Net_salary", "Qualifications", "Employment_Type", "Resident_Type"):
+        assert not_scored not in payload
 
 
 def test_active_loan_answer_maps_to_model_category(reference) -> None:
