@@ -13,8 +13,8 @@ and serves the browser client through Nginx. Nginx proxies `/api/` to the API.
    `uvicorn` run also reads these four values from `.env`. Do not commit
    `.env` or put a key in frontend code.
 2. Place the private handoff files at
-   `models/catboost_minimal_v2/decision_model.joblib`,
-   `models/catboost_minimal_v2/metadata.json`, and
+   `models/catboost_minimal_v3/decision_model.joblib`,
+   `models/catboost_minimal_v3/metadata.json`, and
    `models/reference/reference_tables.json`. These files are ignored by Git.
 3. From the repository root, run `docker compose up --build`.
 4. Open `http://localhost:8080`. Check `http://localhost:8080/ready` for model

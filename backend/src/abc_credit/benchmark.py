@@ -1,6 +1,6 @@
 """Measure end-to-end decision latency (the brief's Y) against a running API.
 
-Each run creates an application, answers the six questions in one request,
+Each run creates an application, answers the questionnaire in one request,
 then times ``POST /submit``: the interval between the applicant's final input
 and the Approve/Decline response. Answers are synthetic and vary per run.
 
@@ -41,10 +41,10 @@ def run(base_url: str, runs: int, seed: int) -> dict:
     rng = random.Random(seed)
     created = _call("POST", f"{base_url}/applications", {"locale": "en-IN", "consent_to_data_processing": True})
     first = _call("GET", f"{base_url}/applications/{created['application_id']}/next-question")
-    # Vehicle choices come with the vehicle question, which follows age and pincode.
+    # Vehicle choices come with the vehicle question, which follows age, pincode and type.
     while first["question"]["question_id"] != "vehicle":
         question_id = first["question"]["question_id"]
-        value = 30 if question_id == "age" else "560002"
+        value = {"age": 30, "pincode": "560002", "vehicle_type": "MC"}[question_id]
         first = _call(
             "PATCH",
             f"{base_url}/applications/{created['application_id']}/answers",
@@ -59,13 +59,22 @@ def run(base_url: str, runs: int, seed: int) -> dict:
             "POST", f"{base_url}/applications", {"locale": "en-IN", "consent_to_data_processing": True}
         )["application_id"]
         price = rng.randrange(50_000, 300_000, 1_000)
+        active = rng.choice(["PAST_LOANS_ACTIVE", "NO_PAST_LOANS"])
+        # The eighth question depends on the active-loan answer.
+        follow_up = (
+            {"question_id": "net_salary", "value": rng.randrange(10_000, 80_000, 1_000)}
+            if active == "PAST_LOANS_ACTIVE"
+            else {"question_id": "employment_type", "value": rng.choice(["SAL", "SEP", "AGR", "NREGI"])}
+        )
         answers = [
             {"question_id": "age", "value": rng.randint(18, 60)},
             {"question_id": "pincode", "value": rng.choice(PINCODES)},
+            {"question_id": "vehicle_type", "value": "MC"},
             {"question_id": "vehicle", "value": rng.choice(vehicles)},
             {"question_id": "vehicle_price", "value": price},
             {"question_id": "loan_amount", "value": int(price * rng.uniform(0.5, 0.95))},
-            {"question_id": "past_loans_active", "value": rng.choice(["PAST_LOANS_ACTIVE", "NO_PAST_LOANS"])},
+            {"question_id": "past_loans_active", "value": active},
+            follow_up,
         ]
         _call("PATCH", f"{base_url}/applications/{application}/answers", {"answers": answers})
         started = time.perf_counter()

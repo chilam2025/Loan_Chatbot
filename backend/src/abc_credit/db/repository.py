@@ -121,6 +121,7 @@ class SQLAlchemyApplicationRepository:
                     occurred_at=timestamp,
                     details={
                         "answer_count": len(answers),
+                        "question_ids": sorted(question_id.value for question_id in answers),
                         "completed": complete,
                         "resulting_status": application.status,
                     },

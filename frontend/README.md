@@ -3,7 +3,8 @@
 This is a native browser-module prototype. Serve
 `frontend/` over HTTP; opening `index.html` directly may prevent module loading.
 
-The conversation follows the backend's six-question model contract, then
+The conversation follows the backend's branching questionnaire (eight
+questions; the backend chooses each next question from earlier answers), then
 review and the backend decision. It never asks for a name, phone number, PAN
 or documents. The backend owns
 question order, catalogue values, validation, LTV derivation, and decision

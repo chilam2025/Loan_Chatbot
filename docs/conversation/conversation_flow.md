@@ -1,16 +1,17 @@
 # Loan application conversation flow
 
-**Status:** Integrated with the `catboost-minimal-v2` API on
-`person2/six-question-api`. The model questionnaire has six applicant
-questions; after them the applicant reviews and submits. No identity or income
-details (name, phone, PAN, documents) are collected.
+**Status:** Integrated with the `catboost-minimal-v3` API. The questionnaire
+has eight applicant questions that branch on earlier answers; after them the
+applicant reviews and submits. No identity details (name, phone, PAN,
+documents) are collected.
 
 ## Conversation principles
 
 - Ask one question at a time and use the server's progress count.
 - Collect consent before creating an application or collecting answers.
-- Ask only the six model-contract questions. Do not ask for gender,
-  qualification, employment type, residence type, or net salary.
+- Ask only the questions the backend returns. The backend picks each next
+  question from earlier answers. Never ask for gender, qualification or
+  residence type.
 - Keep pincode as text. Use exact vehicle catalogue values from the API.
 - The backend validates answers, derives LTV and lookup fields, and owns the
   decision. The browser does not derive or change an outcome.
@@ -24,21 +25,28 @@ details (name, phone, PAN, documents) are collected.
 |---|---|---|---|
 | Welcome | Introduce the vehicle-loan application and prototype. | None. | Do not promise approval or a real lender decision. |
 | Consent | Explain how the answers are used and that no identity details are needed. | On Yes, create an application with the selected locale and consent. | On No, stop without collecting application details. |
-| Six-question questionnaire | Render localized prompts and answer controls from the API. | Age, pincode, catalogue vehicle, vehicle price, requested loan amount, active-loan status. | Backend supplies order, options, limits, and validation. Do not ask excluded demographic or income fields. |
+| Branching questionnaire | Render localized prompts and answer controls from the API. | Age, pincode, vehicle type, vehicle (filtered by type), vehicle price, loan amount, active-loan status, then occupation (no active loan) or monthly income (active loan). | Backend supplies order, branching, options, limits, and validation. |
 | Review | Show the answers and ask the applicant to confirm submission. | Submit exactly once through the backend. | Disable repeat submission while pending. Preserve the review screen if the API rejects the request. |
 | Decision | Show `APPROVED` or `DECLINED` and the next step. | The submit response includes the recorded decision; GET decision can retrieve it later. | Do not display probability, threshold, model details or explanation factors. |
 | Start again | Offer a new application. | Clear client state and require new consent. | Do not reuse previous answers or application identifiers. |
 
-## Six-question contract
+## Questionnaire contract
 
 | Question ID | Applicant prompt | UI and validation |
 |---|---|---|
 | `age` | How old are you? | Whole-number input, 18–60 as set by the current backend policy. |
 | `pincode` | What is the six-digit PIN code of your residence? | Text input; backend currently requires six digits beginning 1–9. |
-| `vehicle` | Which vehicle would you like to finance? | Select one exact `Model_Description` supplied by the vehicle catalogue. |
+| `vehicle_type` | What type of vehicle would you like to finance? | Motorcycle, scooter, moped or electric two-wheeler. |
+| `vehicle` | Which model would you like to finance? | Select one exact `Model_Description`; only models of the chosen type are offered. |
 | `vehicle_price` | What is the on-road price of the vehicle in rupees? | Positive INR integer within backend limits. Used only to calculate LTV. |
 | `loan_amount` | How much would you like to borrow in rupees? | Positive INR integer, no greater than vehicle price; backend limits are authoritative. |
 | `past_loans_active` | Do you currently have any active loans? | Yes/no choices with canonical values `PAST_LOANS_ACTIVE` and `NO_PAST_LOANS`. |
+| `employment_type` (only if **No**) | What do you do for a living? | Choice of the dataset's employment categories. Stored, not scored. |
+| `net_salary` (only if **Yes**) | What is your monthly income, after deductions? | INR integer, 0–10,00,000. Stored, not scored. |
+
+The follow-up answers are kept for ABC Credit's sanction stage. Cross-validation
+showed that neither improves the model, so the decision uses only the first
+seven answers.
 
 The backend derives `LTV`, `Final_Tier`, `Make_Code`, `Model_Variant`, and
 `Product_Code`. The chatbot must not ask the applicant to supply these fields.
@@ -87,6 +95,6 @@ the default `models/catboost_minimal_v2/decision_model.joblib` path;
 `ABC_MODEL_PROVIDER=trained` is the default. The model and
 `models/reference/reference_tables.json` are private local artifacts ignored by
 Git. A missing model or catalogue makes decision submissions return `503`.
-`ABC_EXPECTED_MODEL_VERSION=catboost-minimal-v2` can enforce the expected model
+`ABC_EXPECTED_MODEL_VERSION=catboost-minimal-v3` can enforce the expected model
 version. Location factors are hidden by default through
 `ABC_HIDDEN_EXPLANATION_FACTORS=Location`.

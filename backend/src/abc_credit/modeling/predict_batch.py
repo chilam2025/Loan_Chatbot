@@ -19,7 +19,7 @@ from sklearn.metrics import (
 
 from abc_credit.modeling.inference import load_model, predict_applications
 
-DEFAULT_MODEL = Path("models/catboost_minimal_v2/decision_model.joblib")
+DEFAULT_MODEL = Path("models/catboost_minimal_v3/decision_model.joblib")
 DEFAULT_OUTPUT = Path("reports/generated/predictions.csv")
 
 

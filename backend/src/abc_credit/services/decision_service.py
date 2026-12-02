@@ -28,7 +28,7 @@ from abc_credit.integrations.model import (
 from abc_credit.modeling.reference_tables import build_minimal_payload
 from abc_credit.schemas.decisions import DecisionOutcome
 from abc_credit.schemas.questionnaire import AnswerValue, QuestionId
-from abc_credit.services.questionnaire import QUESTION_IDS, model_answers
+from abc_credit.services.questionnaire import model_answers, required_for
 from abc_credit.services.reference_data import ReferenceData
 
 EXPECTED_MODEL_VERSION_ENV = "ABC_EXPECTED_MODEL_VERSION"
@@ -87,7 +87,13 @@ def build_model_payload(
     answers: dict[QuestionId, AnswerValue],
     reference: ReferenceData,
 ) -> ModelPayload:
-    """Turn stored answers into the model's ten contract fields (Person 1's helper)."""
+    """Turn stored answers into the model's ten contract fields (Person 1's helper).
+
+    The branching follow-ups (employment type, monthly income) are stored with
+    the application for the sanction stage but are not model inputs:
+    cross-validation showed they do not improve the decision
+    (``compare_branching_questions``).
+    """
 
     return build_minimal_payload(model_answers(answers), reference.tables)
 
@@ -165,7 +171,7 @@ class DecisionService:
         try:
             answers = self._repository.claim_for_submission(
                 application_id,
-                required_questions=QUESTION_IDS,
+                required_questions=required_for,
             )
         except RepositoryNotFoundError as error:
             raise DecisionNotFoundError(str(application_id)) from error

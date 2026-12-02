@@ -1,4 +1,43 @@
-# Model Card: catboost-minimal-v2
+# Model Card: catboost-minimal-v3
+
+## catboost-minimal-v3 (deployed)
+
+**What changed from v2.** Same features, settings and decision rule. v3 is
+trained on **all 108,403 labelled records** (v2 used the 70% training
+partition), and its cutoff comes from out-of-fold predictions over all records.
+
+**Decision rule.** DECLINED if `probability_declined >= 0.11275` (the highest
+cutoff reaching 40% DECLINED recall out of fold). Other settings: 30% recall at
+0.1386, 50% at 0.0916, 60% at 0.0737.
+
+**Expected performance on unseen data.** Nested 5-fold profile-grouped
+cross-validation over all records; in each fold the cutoff was chosen from the
+training rows only, then the unseen fold was scored.
+
+| Measure | Mean | Min | Max |
+|---|---:|---:|---:|
+| Accuracy | 87.2% | 86.7% | 88.2% |
+| DECLINED precision | 18.1% | 17.0% | 18.7% |
+| DECLINED recall | 40.8% | 37.1% | 43.3% |
+| DECLINED F1 | 0.250 | 0.237 | 0.258 |
+| APPROVED precision / recall | 96.5% / 89.7% | | |
+| Average precision / ROC AUC | 0.183 / 0.783 | 0.171 / 0.774 | 0.195 / 0.797 |
+
+Each fold's model trained on 80% of the data; the deployed model trains on all
+of it, so these figures are a conservative estimate for a test set from the
+same population.
+
+**Branching questionnaire.** The chatbot asks a follow-up chosen by the
+active-loan answer (occupation if none, monthly income if any). Six follow-up
+designs were cross-validated (`compare_branching_questions`); none improved
+average precision and income made it worse (−0.0018, 95% interval −0.0032 to
+−0.0003). The follow-ups are therefore stored but not model inputs.
+
+**Reproduce.** `python -m abc_credit.modeling.package_catboost_branching
+--design six_questions --version catboost-minimal-v3 --output
+models/catboost_minimal_v3`
+
+## catboost-minimal-v2 (development model)
 
 **Purpose.** Estimate the probability that the historical ABC Credit decision
 for a two-wheeler loan application was DECLINED. The label is a historical

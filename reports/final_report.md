@@ -6,36 +6,83 @@ in the linked documents:
 [data analysis and model development](modeling/data_analysis_report.md) and the
 [model card](../docs/model/model_card.md).
 
-**Summary.** The chatbot asks **six questions**, collects **no identity details**
+**Summary.** The chatbot asks **eight short questions**. They branch: the
+vehicle list depends on the vehicle type, and the last question depends on
+whether the applicant has an active loan. It collects **no identity details**
 (no name, phone number, PAN or documents), and returns **Approve or Decline**
-from a trained CatBoost model. Target completion time is **X = 2 minutes**, and
-target decision time is **Y = 1 second**. Measured decision time is 263 ms
-median and 340 ms at the 95th percentile.
+from a trained CatBoost model.
+
+| Target | Value |
+|---|---|
+| Completion time (X) | **2 minutes** |
+| Decision time (Y) | **1 second**; measured median 291 ms, 95th percentile 332 ms |
+| Expected accuracy on unseen data | **87.2%** (five unseen folds: 86.7–88.2%) |
+| Expected DECLINED recall on unseen data | **40.8%** |
 
 ## 1. Fields kept and why
+
+### The question flow
+
+The conversation is dynamic: what is asked next depends on earlier answers.
+
+```
+Age → PIN code → Vehicle type ─┬─ Motorcycle → list of 50 motorcycles ─┐
+                               ├─ Scooter    → list of 24 scooters     ├→ On-road price → Loan amount → Active loans?
+                               ├─ Moped      → list of 6 mopeds        │      ├─ No  → "What do you do for a living?"
+                               └─ Electric   → list of 7 e-bikes      ─┘      └─ Yes → "What is your monthly take-home income?"
+```
+
+- **Vehicle type → model list.** The applicant picks from the relevant 6–50
+  models instead of all 87, which is faster and avoids mismatches.
+- **Active loans → follow-up.** Applicants with no active loan are asked their
+  occupation; applicants already repaying a loan are asked their monthly
+  income. Answering the wrong branch's question is rejected by the backend.
+- **Validation also adapts.** The loan amount cannot exceed the price entered
+  just before it, and ages outside 18–60 are refused.
+
+### What the model uses
 
 | Asked of the applicant | Model features derived from it |
 |---|---|
 | Age | `Age` |
 | Six-digit PIN code | `Pincode` (as 2–5 digit prefixes), `Final_Tier` (looked up) |
-| Vehicle (chosen from the catalogue) | `Model_Description`, `Make_Code`, `Model_Variant`, `Product_Code` (looked up) |
+| Vehicle type, then model (from the catalogue) | `Model_Description`, `Make_Code`, `Model_Variant`, `Product_Code` (looked up) |
 | On-road vehicle price | Used only to compute `LTV` |
 | Loan amount | `Loan_Amount`, `LTV` = loan ÷ price × 100 |
 | Any active loans? | `PAST_LOANS_ACTIVE` |
+| Occupation *or* monthly income (follow-up) | Not scored: stored for the sanction stage (see below) |
 
-Six answers supply ten model features. The backend derives the rest, so the
+Seven answers supply ten model features. The backend derives the rest, so the
 applicant is never asked for them.
 
-**Why these six.** The brief notes that too many questions discourage
+**Why these inputs.** The brief notes that too many questions discourage
 applicants. In profile-grouped training folds, CatBoost with all 14 candidate
-fields scored average precision (AP) 0.1702, and the six-question set scored
+fields scored average precision (AP) 0.1702, and the six core questions scored
 0.1676. The difference is −0.0027 (95% interval −0.0054 to −0.0002), about 0.4%
 more false flags.
 
+**Why the follow-up answers are not scored.** Before adding the branch, every
+candidate design was tested with 5-fold cross-validation over 92,142 records
+(`compare_branching_questions`):
+
+| Follow-up design | AP | Change vs core questions (95% interval) |
+|---|---:|---|
+| Core questions only | 0.1823 | — |
+| Occupation, asked of everyone | 0.1823 | 0.0000 (−0.0017 to +0.0017) |
+| Occupation if no active loan | 0.1811 | −0.0012 (−0.0028 to +0.0001) |
+| Occupation if no loan, income if active loan | 0.1805 | −0.0018 (−0.0032 to −0.0003) |
+| Occupation if no loan, residence type if active loan | 0.1814 | −0.0009 (−0.0025 to +0.0006) |
+| Occupation if no loan, qualification if active loan | 0.1811 | −0.0012 (−0.0028 to +0.0004) |
+| Occupation and income, asked of everyone | 0.1816 | −0.0007 (−0.0023 to +0.0008) |
+
+No follow-up improved the model, and income made it measurably worse. So the
+decision uses only the core answers, and the follow-up answers are stored with
+the application for ABC Credit's team to use at the sanction stage, for
+example when checking affordability. The applicant is told this.
+
 **Dropped fields:**
-- **Net salary, employment type, qualification and resident type** made no
-  measurable difference. An income-and-employment field set scored worse
-  (AP 0.1451).
+- **Qualification and resident type** made no measurable difference and are
+  not asked.
 - **Gender** is excluded on fairness grounds.
 - **ID** is a reference number, not a predictor.
 
@@ -65,8 +112,9 @@ All learned preprocessing is fitted on the training split only.
 
 ## 3. Model choice
 
-The model is a **CatBoost classifier** (`catboost-minimal-v2`: 600 iterations,
-depth 4, learning rate 0.05, L2 10, seed 42).
+The model is a **CatBoost classifier** (`catboost-minimal-v3`: 600 iterations,
+depth 4, learning rate 0.05, L2 10, seed 42). The final model is trained on all
+108,403 labelled records (§4).
 
 Alternatives that did not beat it:
 - logistic regression, random forest, extra trees
@@ -90,47 +138,60 @@ explanations are stored but not shown to applicants.
 
 ## 4. Evaluation and threshold
 
-**Data split.** The 108,403 cleaned records are split 70/15/15, stratified with
-a fixed seed:
+The brief's primary metrics are accuracy, precision and recall. Because 94.7% of
+applications are approvals, they are reported for each class, with balanced
+accuracy and ranking metrics alongside.
 
-| Partition | Applications | Historical declines | Used for |
-|---|---:|---:|---|
-| Training | 75,882 | 3,986 | Fitting the model; choosing the cutoff on held-out folds |
-| Validation | 16,260 | 854 | Comparing candidate models during development |
-| Internal test | 16,261 | 855 | Scored once with the final model and locked cutoff |
+### 4.1 Development check: validation matches test
 
-The internal test partition played no part in fitting, tuning or choosing the
-cutoff of the final model. It is the best available stand-in for the hidden
-test set. To reproduce:
+During development the model (`catboost-minimal-v2`) was trained on a 70%
+training partition, compared on a 15% validation partition, and scored once on
+a 15% internal test partition that played no part in fitting or choosing the
+cutoff:
 
-```powershell
-uv run --project backend python -m abc_credit.modeling.evaluate_internal_test
-```
-
-**Results at the chosen cutoff (0.11018).** The brief's primary metrics are
-accuracy, precision and recall. Because 94.7% of applications are approvals,
-they are reported for each class, with balanced accuracy and ranking metrics
-alongside.
-
-| Metric | Validation | Internal test |
+| Metric | Validation (16,260) | Internal test (16,261) |
 |---|---:|---:|
-| Accuracy | 86.64% | **86.97%** |
-| Always-approve baseline accuracy | 94.75% | 94.74% |
-| DECLINED precision / recall / F1 | 16.88% / 39.34% / 0.236 | **17.95% / 41.40% / 0.250** |
+| Accuracy | 86.64% | 86.97% |
+| DECLINED precision / recall / F1 | 16.88% / 39.34% / 0.236 | 17.95% / 41.40% / 0.250 |
 | APPROVED precision / recall / F1 | 96.37% / 89.26% / 0.927 | 96.49% / 89.50% / 0.929 |
-| Balanced accuracy / macro F1 | 64.3% / 0.582 | 65.5% / 0.590 |
 | Average precision / ROC AUC | 0.1827 / 0.7766 | 0.1742 / 0.7905 |
-| Applications flagged as DECLINED | 12.2% | 12.1% |
 
-Internal test confusion matrix:
+Test results matched validation, so the model is not overfitted to the data
+used during development.
 
-| Historical decision | Predicted APPROVED | Predicted DECLINED |
-|---|---:|---:|
-| APPROVED (15,406) | 13,788 | 1,618 |
-| DECLINED (855) | 501 | **354** |
+### 4.2 Expected performance on the hidden test set
 
-The test results match validation closely. Decline recall is 41.4% against a
-40% target, so the model is not overfitted to the data used during development.
+A single split gives a single number. To show what the hidden test set should
+give, the final training procedure was repeated **five times** on five separate
+unseen folds of all 108,403 records (nested, profile-grouped cross-validation).
+In each repetition the cutoff was chosen only from that repetition's training
+data, then the model was scored on its unseen fold, exactly as will happen with
+the hidden test set:
+
+| Unseen fold | Accuracy | DECLINED precision | DECLINED recall | DECLINED F1 | Average precision |
+|---|---:|---:|---:|---:|---:|
+| 1 | 87.0% | 18.4% | 42.8% | 0.257 | 0.195 |
+| 2 | 88.2% | 18.7% | 37.1% | 0.249 | 0.173 |
+| 3 | 86.7% | 18.0% | 43.3% | 0.254 | 0.186 |
+| 4 | 87.1% | 18.2% | 41.4% | 0.253 | 0.191 |
+| 5 | 86.8% | 17.0% | 39.2% | 0.237 | 0.171 |
+| **Mean** | **87.2%** | **18.1%** | **40.8%** | **0.250** | **0.183** |
+| Standard deviation | 0.6 pts | 0.6 pts | 2.6 pts | 0.008 | 0.011 |
+
+Other means: APPROVED precision 96.5%, APPROVED recall 89.7%, balanced accuracy
+65.3%, macro F1 0.590, ROC AUC 0.783, and 11.9% of applications flagged.
+
+**Why the hidden test result should be at least this good.**
+- Results are stable: accuracy stayed within 86.7–88.2% across five unseen
+  sets, and matched the development validation and test results above.
+- Each of the five models trained on 80% of the data. The packaged model
+  trains on **100%**, so its performance on new data from the same population
+  should be equal or better.
+- The pipeline handles unseen pincodes and vehicles and applies the same
+  cleaning in batch scoring as in the chatbot.
+
+The one thing that could lower it is a hidden test set drawn from a different
+population or time period than the training data.
 
 **Why accuracy is below the always-approve baseline.** A model that approves
 everyone scores 94.7% accuracy but catches no risky applicants at all. The
@@ -138,40 +199,36 @@ brief asks for attention to DECLINED recall, and catching 41% of declines means
 flagging about 12% of applications, which lowers accuracy. Accuracy alone is
 therefore not a useful measure here.
 
-### Threshold
+### 4.3 Threshold
 
 **Decision rule.** The model declines an application when its probability of
-decline is at least **0.11018**. It approves every other application.
+decline is at least **0.11275**. It approves every other application.
 
 **How it was chosen.** The cutoff is the highest one that catches 40% of
-historical declines in held-out training folds. It was fixed before validation
-or test data were scored. The table shows the same cutoff alongside the
-alternatives, all scored on the internal test set:
+historical declines in out-of-fold predictions over all labelled records. The
+alternatives, from the same predictions (108,403 applications, 5,695
+historical declines):
 
-| Cutoff | Recall target | Applications flagged | Risky applicants caught (of 855) | Good customers declined (of 15,406) | DECLINED precision | Accuracy |
-|---|---:|---:|---:|---:|---:|---:|
-| 0.1361 | 30% | 8.1% | 273 (31.9%) | 1,043 | 20.7% | 90.0% |
-| **0.1102** | **40%** | **12.1%** | **354 (41.4%)** | **1,618** | **18.0%** | **87.0%** |
-| 0.0900 | 50% | 17.1% | 438 (51.2%) | 2,343 | 15.7% | 83.0% |
-| 0.0735 | 60% | 22.8% | 512 (59.9%) | 3,189 | 13.8% | 78.3% |
+| Cutoff | Recall target | Applications flagged | DECLINED precision |
+|---|---:|---:|---:|
+| 0.1386 | 30% | 7.5% | 20.9% |
+| **0.1127** | **40%** | **11.5%** | **18.3%** |
+| 0.0916 | 50% | 16.6% | 15.9% |
+| 0.0737 | 60% | 22.7% | 13.9% |
 
-**The business trade-off.**
-- Going from 0.136 to 0.110 catches 81 more risky applicants but turns away 575
-  more good customers. That is about **7 good customers lost for each extra
-  risky applicant caught**.
-- Going further, to 0.090, costs about 9 good customers for each extra risky
-  applicant (725 more turned away for 84 more caught).
+**The business trade-off.** On the development test set (§4.1, v2 model):
+- Going from the 30% point to the 40% point caught 81 more risky applicants but
+  turned away 575 more good customers: about **7 good customers lost for each
+  extra risky applicant caught**.
+- Going on to the 50% point cost about 9 good customers per extra risky
+  applicant.
 
-So 0.110 is the right cutoff if one missed risky applicant costs ABC Credit
-roughly 7–9 times what it loses by turning away a good customer.
-
-A default can wipe out most of the loan principal, while a lost customer costs
+So the 40% point is the right cutoff if one missed risky applicant costs ABC
+Credit roughly 7–9 times what it loses by turning away a good customer. A
+default can wipe out most of the loan principal, while a lost customer costs
 only the margin on that loan, so a ratio in this range is plausible.
-- If ABC Credit's own loss figures put the ratio below 7, use 0.136.
-- If they put it above 9, use 0.090.
-
-Each recall target held up on the test set, so ABC Credit can move between
-these points without retraining.
+- If ABC Credit's own loss figures put the ratio below 7, use the 30% point.
+- If they put it above 9, use the 50% point.
 
 **Hidden test set.** Predictions are produced with:
 
@@ -180,9 +237,16 @@ uv run --project backend python -m abc_credit.modeling.predict_batch --input <te
 ```
 
 Output goes to `reports/generated/predictions.csv` (`ID`, `Decision`,
-`probability_declined`). If the file includes a `Decision` column, the same
-metrics are printed. The test file has not been provided yet, so these results
-are pending.
+`probability_declined`, `threshold`, `model_version`). The file can carry every
+original column; the model uses only its ten. If the file includes a
+`Decision` column, the same metrics are printed. The test file has not been
+provided yet, so these results are pending.
+
+To reproduce the model and the five-fold estimate:
+
+```powershell
+uv run --project backend python -m abc_credit.modeling.package_catboost_branching --design six_questions --version catboost-minimal-v3 --output models/catboost_minimal_v3
+```
 
 ## 5. Latency: Y = 1 second
 
@@ -192,9 +256,9 @@ inference, the SHAP explanation for the audit record, and the response.
 
 | Measure | Value |
 |---|---|
-| Median | 263 ms |
-| 95th percentile | 340 ms |
-| Maximum | 743 ms |
+| Median | 291 ms |
+| 95th percentile | 332 ms |
+| Maximum | 449 ms |
 
 These figures come from 100 runs of synthetic applications against the running
 API on the development laptop, using a local database. To reproduce:
@@ -203,7 +267,7 @@ API on the development laptop, using a local database. To reproduce:
 uv run --project backend benchmark-latency --runs 100
 ```
 
-The model call alone has a median of 47 ms. Most of the remaining time is the
+The model call alone takes about 60 ms. Most of the remaining time is the
 explanation and the database writes.
 
 **Why Y = 1 s.** It is about three times the measured 95th percentile, leaving
@@ -213,7 +277,7 @@ conversation.
 
 ## 6. Completion time: X = 2 minutes
 
-The applicant makes eight interactions: consent, six answers, and submit. No
+The applicant makes ten interactions: consent, eight answers, and submit. No
 identity checks, OTP or uploads are involved. Estimated reading and answering
 time per step:
 
@@ -222,17 +286,20 @@ time per step:
 | Consent | 5 s |
 | Age | 5 s |
 | PIN code | 7 s |
-| Vehicle (from the catalogue list) | 20–30 s |
+| Vehicle type | 4 s |
+| Vehicle model (from the shorter, filtered list) | 10–20 s |
 | Vehicle price | 8–10 s |
 | Loan amount | 8–10 s |
 | Active loans | 4 s |
+| Occupation or monthly income | 5–8 s |
 | Review and submit | 10–15 s |
 | Decision returned (Y) | < 1 s |
-| **Total** | **≈ 70–90 s** |
+| **Total** | **≈ 70–95 s** |
 
 **Why X = 2 minutes.** It gives margin for slower readers and Hindi users while
-staying well below typical form-abandonment times. Removing the earlier phone,
-OTP, PAN and document steps cut the flow from twelve interactions to eight.
+staying well below typical form-abandonment times. The vehicle-type question
+adds a few seconds but shortens the model list from 87 to at most 50, which
+saves about as much time as it costs.
 
 These per-step times are estimates. Sessions with real participants are listed
 in [the validation checklist](../frontend/VALIDATION_CHECKLIST.md) and should
@@ -241,15 +308,17 @@ confirm X.
 ## 7. Privacy, PII masking and logging
 
 **PII minimisation.** The chatbot never asks for name, phone number, PAN,
-Aadhaar, income, gender, caste, religion or documents.
+Aadhaar, gender, caste, religion or documents. Monthly income is asked only of
+applicants with an active loan; it is stored for the sanction stage and is not
+a model input.
 
 **What is recorded (brief §2d):**
 
 | Record | Contents |
 |---|---|
-| `application_answers` table | Every answer, needed to score the application |
+| `application_answers` table | Every answer, including the follow-up |
 | `decisions` table | Decision, probability, threshold, model version, latency and explanation factors |
-| `audit_events` table | Each step (`APPLICATION_SUBMITTED`, `MODEL_DECISION_RECORDED`, …) with all ten model feature values and the score |
+| `audit_events` table | Each step: `APPLICATION_CREATED`, `ANSWERS_SAVED` (which questions were answered), `APPLICATION_SUBMITTED`, `MODEL_DECISION_RECORDED` (all ten model feature values and the score) |
 | Application log | The same as the audit events |
 
 **Masking.** In the audit events and application log, the pincode is masked to
@@ -287,9 +356,10 @@ the recommended next step. It needs the training data.
 - **Most declines are still missed.** About 60% of historical declines are
   missed, and about 5 of every 6 flagged applications were historically
   approved.
-- **The internal test set is close to independent, but not fully.** The final
-  model was scored on it only once. An earlier candidate's score on it was
-  looked at early in development. Only the hidden test set is a fully
-  independent check.
+- **The five-fold estimate assumes the hidden test set comes from the same
+  population.** A set from a later period or different regions could score
+  lower. Only the hidden test set is a fully independent check.
+- **The follow-up answers are not verified or scored.** They help the sanction
+  team, but the instant decision does not use them.
 - **X and Y are not field-tested.** X is an estimate, and Y was measured on a
   development laptop, not production hardware.

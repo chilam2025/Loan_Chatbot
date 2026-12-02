@@ -9,7 +9,7 @@ export default {
   languageLocked: "The application language is fixed after the application starts.",
   assistantLabel: "Saarthi", applicantLabel: "You",
   // Guided application
-  welcome: "Namaste! I’m Saarthi, your two-wheeler loan guide. I’ll ask six quick questions — no documents or personal IDs needed.\nHave a question along the way? Tap “Ask Saarthi” any time.",
+  welcome: "Namaste! I’m Saarthi, your two-wheeler loan guide. I’ll ask a few quick questions, each based on your last answer — no documents or personal IDs needed.\nHave a question along the way? Tap “Ask Saarthi” any time.",
   startButton: "Start application", consent: "Before we begin — may we use your answers to assess this application? We never ask for your name, phone number, PAN or documents.",
   yes: "Yes, continue", no: "No, thank you",
   consentDeclined: "No problem. We won’t collect any details. You can come back whenever you’re ready.",
@@ -18,6 +18,8 @@ export default {
   ageHelp: "You need to be between 18 and 60 years old.", pincodeHelp: "Six digits, for example 110001.",
   vehicleHelp: "Pick the exact model you plan to buy.", vehicle_priceHelp: "Include registration and insurance.",
   loan_amountHelp: "This can’t be more than the vehicle price.", past_loans_activeHelp: "Include any loans you are still repaying.",
+  vehicle_typeHelp: "We’ll then show only models of this type.", employment_typeHelp: "Choose the option closest to your main source of income.",
+  net_salaryHelp: "Your take-home pay each month. Enter 0 if you have no regular income.",
   review: "That’s everything! Please review your answers before submitting.", reviewTitle: "Your application details",
   reviewLocked: "Check your answers below. Submit when you’re ready.",
   savedAnswersNotice: "Your previously saved answers remain with your application.", submit: "Submit application",

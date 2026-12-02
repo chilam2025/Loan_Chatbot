@@ -1,10 +1,11 @@
 # ABC Credit Loan Chatbot
 
-An academic vehicle-loan application prototype. The backend collects six model
-inputs, validates them, and calls the packaged CatBoost model. The browser only
+An academic vehicle-loan application prototype. The chatbot asks eight short
+questions that branch on earlier answers (vehicle type narrows the model list;
+the active-loan answer picks the last question). The backend validates them and
+calls the packaged CatBoost model (`catboost-minimal-v3`). The browser only
 collects answers and presents the backend decision; it does not make credit
-decisions. The chatbot asks six questions and never
-collects names, phone numbers, PAN or documents.
+decisions. The chatbot never collects names, phone numbers, PAN or documents.
 
 ## Start locally
 

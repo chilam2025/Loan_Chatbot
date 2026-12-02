@@ -19,7 +19,7 @@ MODEL_PROVIDER_ENV = "ABC_MODEL_PROVIDER"
 MODEL_PATH_ENV = "ABC_MODEL_PATH"
 REPOSITORY_ROOT = Path(__file__).resolve().parents[4]
 DEFAULT_TRAINED_MODEL_PATH = (
-    REPOSITORY_ROOT / "models" / "catboost_minimal_v2" / "decision_model.joblib"
+    REPOSITORY_ROOT / "models" / "catboost_minimal_v3" / "decision_model.joblib"
 )
 
 logger = logging.getLogger(__name__)
@@ -119,7 +119,7 @@ class MockLoanModel:
 
 
 class TrainedLoanModel:
-    """Adapter for Person 1's packaged model (``catboost-minimal-v2``)."""
+    """Adapter for Person 1's packaged model (``catboost-minimal-v3``)."""
 
     provider: ModelProvider = "trained"
 

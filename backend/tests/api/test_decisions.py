@@ -1,6 +1,7 @@
 from time import perf_counter
-from uuid import uuid4
+from uuid import UUID, uuid4
 
+import pytest
 from fastapi.testclient import TestClient
 from sqlalchemy import delete, func, select
 
@@ -79,13 +80,21 @@ def answers(
     loan_amount: int = 100_000,
     past_loans_active: str = "NO_PAST_LOANS",
 ) -> list[dict[str, int | str]]:
+    # The eighth question depends on the active-loan answer.
+    follow_up = (
+        {"question_id": "net_salary", "value": 30_000}
+        if past_loans_active == "PAST_LOANS_ACTIVE"
+        else {"question_id": "employment_type", "value": "SAL"}
+    )
     return [
         {"question_id": "age", "value": 30},
         {"question_id": "pincode", "value": "560002"},
+        {"question_id": "vehicle_type", "value": "MC"},
         {"question_id": "vehicle", "value": VEHICLE},
         {"question_id": "vehicle_price", "value": vehicle_price},
         {"question_id": "loan_amount", "value": loan_amount},
         {"question_id": "past_loans_active", "value": past_loans_active},
+        follow_up,
     ]
 
 
@@ -107,7 +116,7 @@ def create_with_answers(api: TestClient, **answer_overrides: int | str) -> str:
 
 
 def ready_for_review(api: TestClient, **answer_overrides: int | str) -> str:
-    # Answering all six questions is enough; no phone, PAN or documents are collected.
+    # Answering the questionnaire is enough; no phone, PAN or documents are collected.
     application_id = create_with_answers(api, **answer_overrides)
     assert api.get(f"/api/v1/applications/{application_id}").json()["status"] == "READY_FOR_REVIEW"
     return application_id
@@ -329,6 +338,22 @@ def test_model_receives_contract_payload_derived_by_backend() -> None:
             "Model_Description": VEHICLE,
         }
     ]
+
+
+@pytest.mark.parametrize("past_loans_active", ["NO_PAST_LOANS", "PAST_LOANS_ACTIVE"])
+def test_follow_up_answers_are_stored_but_never_scored(past_loans_active: str) -> None:
+    model = RecordingModel()
+    api, service = client_with_model(model)
+    application_id = ready_for_review(api, past_loans_active=past_loans_active)
+
+    assert api.post(f"/api/v1/applications/{application_id}/submit").status_code == 200
+
+    for follow_up in ("Employment_Type", "Net_salary", "employment_type", "net_salary"):
+        assert follow_up not in model.payloads[0]
+    stored = service.get(UUID(application_id)).answers
+    assert ("net_salary" if past_loans_active == "PAST_LOANS_ACTIVE" else "employment_type") in {
+        question.value for question in stored
+    }
 
 
 def test_decision_includes_explanation_without_numbers_or_location() -> None:

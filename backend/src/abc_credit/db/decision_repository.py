@@ -1,5 +1,6 @@
 """Transactional persistence for submission and model-decision recording."""
 
+from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from typing import Any
@@ -50,7 +51,8 @@ class SQLAlchemyDecisionRepository:
         self,
         application_id: UUID,
         *,
-        required_questions: frozenset[QuestionId],
+        required_questions: frozenset[QuestionId]
+        | Callable[[dict[QuestionId, AnswerValue]], frozenset[QuestionId]],
     ) -> dict[QuestionId, AnswerValue]:
         """Atomically move READY_FOR_REVIEW to SUBMITTED and return the stored answers.
 
@@ -85,7 +87,9 @@ class SQLAlchemyDecisionRepository:
             answers = known_answers(
                 [(answer.question_id, answer.value) for answer in application.answers]
             )
-            missing = required_questions - answers.keys()
+            # A branching questionnaire decides what is required from the answers themselves.
+            required = required_questions(answers) if callable(required_questions) else required_questions
+            missing = required - answers.keys()
             if missing:
                 raise IncompleteAnswersError(sorted(question.value for question in missing))
             self._audit(session, application_id, "APPLICATION_SUBMITTED", timestamp)

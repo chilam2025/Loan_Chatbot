@@ -1,9 +1,14 @@
 import AxeBuilder from "@axe-core/playwright";
 import { expect, test } from "@playwright/test";
 
-const questions = [
+// Seven questions for everyone, then one follow-up chosen by the active-loan answer.
+const baseQuestions = [
   { question_id: "age", answer_type: "integer", prompt: "How old are you?", minimum: 18, maximum: 60 },
   { question_id: "pincode", answer_type: "text", prompt: "What is your pincode?", pattern: "^[0-9]{6}$" },
+  {
+    question_id: "vehicle_type", answer_type: "choice", prompt: "What type of vehicle?",
+    choices: [{ value: "MC", label: "Motorcycle" }, { value: "SC", label: "Scooter" }],
+  },
   {
     question_id: "vehicle", answer_type: "choice", prompt: "Choose your vehicle",
     choices: [{ value: "RAW-VALUE", label: "Clean vehicle label" }],
@@ -18,6 +23,25 @@ const questions = [
     ],
   },
 ];
+const followUps = {
+  NO_PAST_LOANS: {
+    question_id: "employment_type", answer_type: "choice", prompt: "What do you do for a living?",
+    choices: [{ value: "SAL", label: "Salaried job" }, { value: "STU", label: "Student" }],
+  },
+  PAST_LOANS_ACTIVE: { question_id: "net_salary", answer_type: "integer", prompt: "What is your monthly income?", minimum: 0 },
+};
+const TOTAL_QUESTIONS = baseQuestions.length + 1;
+const SAMPLE_ANSWERS = {
+  age: "30", pincode: "110001", vehicle_type: "MC", vehicle: "RAW-VALUE", vehicle_price: "90000",
+  loan_amount: "60000", employment_type: "SAL", net_salary: "25000",
+};
+
+function nextQuestion(answers) {
+  const pending = baseQuestions.find((question) => !(question.question_id in answers));
+  if (pending) return pending;
+  const followUp = followUps[answers.past_loans_active];
+  return followUp.question_id in answers ? null : followUp;
+}
 
 function decisionPayload(decision) {
   return {
@@ -46,7 +70,7 @@ async function mockApi(page, {
   decision = "APPROVED", unavailable = false, offline = false, validationError = false,
   resumeFailOnce = false,
 } = {}) {
-  let answered = 0;
+  const answers = {};
   let applicationStatus = "STARTED";
   let shouldFailResume = resumeFailOnce;
   let decisionCalls = 0;
@@ -67,22 +91,22 @@ async function mockApi(page, {
       return route.fulfill({ status: 201, json: { application_id: "e2e-app", status: "STARTED", locale: request.postDataJSON().locale } });
     }
     if (path.endsWith("/next-question") && request.method() === "GET") {
+      const question = nextQuestion(answers);
       return route.fulfill({ json: {
-        application_id: "e2e-app", status: applicationStatus, answered_questions: answered,
-        total_questions: questions.length, next_action: "answer_questions", question: questions[answered] ?? null,
+        application_id: "e2e-app", status: applicationStatus, answered_questions: Object.keys(answers).length,
+        total_questions: TOTAL_QUESTIONS, next_action: question ? "answer_questions" : "review_and_submit", question,
       } });
     }
     if (path.endsWith("/answers") && request.method() === "PATCH") {
-      if (validationError && answered === 0) {
+      if (validationError && Object.keys(answers).length === 0) {
         return route.fulfill({ status: 422, json: { detail: "Age does not meet backend rules" } });
       }
-      answered += request.postDataJSON().answers.length;
-      applicationStatus = answered === questions.length ? "READY_FOR_REVIEW" : "COLLECTING_INFORMATION";
+      for (const answer of request.postDataJSON().answers) answers[answer.question_id] = answer.value;
+      const question = nextQuestion(answers);
+      applicationStatus = question ? "COLLECTING_INFORMATION" : "READY_FOR_REVIEW";
       return route.fulfill({ json: {
-        application_id: "e2e-app", status: applicationStatus, answered_questions: answered,
-        total_questions: questions.length,
-        next_action: answered === questions.length ? "review_and_submit" : "answer_questions",
-        question: questions[answered] ?? null,
+        application_id: "e2e-app", status: applicationStatus, answered_questions: Object.keys(answers).length,
+        total_questions: TOTAL_QUESTIONS, next_action: question ? "answer_questions" : "review_and_submit", question,
       } });
     }
     if (path === "/api/v1/applications/e2e-app" && request.method() === "GET") {
@@ -105,7 +129,7 @@ async function mockApi(page, {
     }
     return route.fulfill({ status: 404, json: { detail: "Unmocked request: " + request.method() + " " + path } });
   });
-  return { decisionCalls: () => decisionCalls, assistantRequests, requestedPaths };
+  return { decisionCalls: () => decisionCalls, assistantRequests, requestedPaths, answers };
 }
 
 async function beginApplication(page, locale = "en") {
@@ -116,14 +140,14 @@ async function beginApplication(page, locale = "en") {
   await page.getByRole("button", { name: locale === "hi" ? "हाँ, आगे बढ़ें" : "Yes, continue" }).click();
 }
 
-async function answerQuestions(page) {
-  const values = ["30", "110001", "RAW-VALUE", "90000", "60000", "NO_PAST_LOANS"];
-  for (const [index, value] of values.entries()) {
-    const question = questions[index];
+async function answerQuestions(page, activeLoans = "NO_PAST_LOANS") {
+  const sequence = [...baseQuestions, followUps[activeLoans]];
+  const values = { ...SAMPLE_ANSWERS, past_loans_active: activeLoans };
+  for (const question of sequence) {
     await expect(page.locator(".field-label")).toHaveText(question.prompt);
     const input = page.getByLabel(question.prompt);
-    if (question.answer_type === "choice") await input.selectOption(value);
-    else await input.fill(value);
+    if (question.answer_type === "choice") await input.selectOption(values[question.question_id]);
+    else await input.fill(values[question.question_id]);
     await page.getByRole("button", { name: /continue|आगे बढ़ें/i }).click();
   }
 }
@@ -132,7 +156,19 @@ async function reachReview(page, locale = "en") {
   await expect(page.getByRole("heading", { name: locale === "hi" ? "आपके आवेदन की जानकारी" : "Your application details" })).toBeVisible();
 }
 
-test("approved flow asks only six questions and shows only the result and next steps", async ({ page }) => {
+test("active-loan answer decides the follow-up question", async ({ page }) => {
+  const api = await mockApi(page);
+  await beginApplication(page);
+  await answerQuestions(page, "PAST_LOANS_ACTIVE");
+  await reachReview(page);
+  expect(api.answers.net_salary).toBe(25000);
+  expect(api.answers).not.toHaveProperty("employment_type");
+  await expect(page.locator(".review-list")).toContainText("What is your monthly income?");
+  await expect(page.locator(".review-list")).toContainText("₹25,000");
+  await expect(page.locator(".review-list")).not.toContainText("What do you do for a living?");
+});
+
+test("approved flow asks eight questions and shows only the result and next steps", async ({ page }) => {
   const api = await mockApi(page);
   await beginApplication(page);
   await answerQuestions(page);

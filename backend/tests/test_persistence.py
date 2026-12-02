@@ -91,6 +91,7 @@ def test_application_and_answers_survive_service_restart(
     ]
     assert events[1].details == {
         "answer_count": 2,
+        "question_ids": ["age", "loan_amount"],
         "completed": False,
         "resulting_status": "COLLECTING_INFORMATION",
     }

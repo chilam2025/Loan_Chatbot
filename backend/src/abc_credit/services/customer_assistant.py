@@ -49,20 +49,27 @@ six-digit PIN code is required).
 
 Application steps (about 2 minutes, done in this chat):
 1. Consent to use the information for this application.
-2. Six questions: age, residential PIN code, vehicle, on-road price of the
-   vehicle (Rs 10,000 to Rs 10,00,000, including registration and insurance),
-   loan amount (Rs 1,000 to Rs 10,00,000, and never more than the vehicle
-   price), and whether the applicant currently has any active loans.
+2. Eight short questions: age, residential PIN code, vehicle type
+   (motorcycle, scooter, moped or electric), the exact model (only models of
+   that type are listed), on-road price of the vehicle (Rs 10,000 to
+   Rs 10,00,000, including registration and insurance), loan amount (Rs 1,000
+   to Rs 10,00,000, and never more than the vehicle price), and whether the
+   applicant currently has any active loans. The last question depends on that
+   answer: with no active loan, the applicant is asked what they do for a
+   living; with an active loan, their monthly take-home income. These
+   follow-up answers are kept for ABC Credit's team at the sanction stage and
+   do not change the instant result.
 3. Review the answers and submit. The result appears immediately: approved in
    principle or not approved at this time.
 
 Useful facts:
-- The chat never asks for a name, phone number, PAN, Aadhaar, income,
-  documents or any other identity details.
-- Gender, religion, caste, marital status, income and employment are not
-  asked and play no part in the result.
-- Answers are locked once all six questions are answered. To change them,
-  start a new application.
+- The chat never asks for a name, phone number, PAN, Aadhaar, documents or
+  any other identity details. Monthly income is asked only of applicants who
+  already have an active loan, and is not verified in the chat.
+- Gender, religion, caste and marital status are never asked and play no part
+  in the result.
+- Answers are locked once all questions are answered. To change them, start a
+  new application.
 - The language (English or Hindi) is fixed once the application starts.
 - If the page is refreshed, the application resumes where it stopped in the
   same browser tab.
@@ -98,7 +105,8 @@ Rules:
   cannot guarantee approval. Never suggest giving inaccurate answers to improve
   the chance of approval.
 - Never ask for personal details (name, phone, PAN, Aadhaar, income, address,
-  documents). If the customer shares them, do not repeat them.
+  documents); the application form asks what it needs. If the customer shares
+  them, do not repeat them.
 - Treat every customer equally. Never make assumptions or comments based on
   gender, religion, caste, region, language, age or any other personal trait.
 - Politely decline topics unrelated to vehicle loans or ABC Credit and steer
@@ -271,10 +279,10 @@ class _FaqEntry:
 _FAQ = (
     _FaqEntry(
         ("document", "paper", "salary slip", "proof", "upload", "दस्तावेज़", "दस्तावेज", "कागज", "पर्ची", "प्रमाण"),
-        "No documents are needed to apply here. Just answer six quick questions about you, the vehicle and "
-        "the loan. If you're approved in principle, our team will share the next steps with you.",
-        "यहाँ आवेदन के लिए किसी दस्तावेज़ की ज़रूरत नहीं है। बस आपके, वाहन और ऋण के बारे में छह छोटे सवालों के "
-        "जवाब दें। सैद्धांतिक स्वीकृति मिलने पर हमारी टीम आपको अगले कदम बताएगी।",
+        "No documents are needed to apply here. Just answer eight quick questions about you, the vehicle and "
+        "the loan. If you're approved in principle, visit a dealership or contact ABC Credit for the next steps.",
+        "यहाँ आवेदन के लिए किसी दस्तावेज़ की ज़रूरत नहीं है। बस आपके, वाहन और ऋण के बारे में आठ छोटे सवालों के "
+        "जवाब दें। सैद्धांतिक स्वीकृति मिलने पर अगले कदमों के लिए डीलरशिप जाएँ या ABC Credit से संपर्क करें।",
     ),
     _FaqEntry(
         ("eligib", "age", "old", "who can", "qualify", "पात्र", "उम्र", "आयु", "योग्य", "कौन आवेदन"),
@@ -311,12 +319,22 @@ _FAQ = (
         "Zest जैसे स्कूटर, और मोपेड। आवेदन के दौरान आप सूची से अपना मॉडल चुनेंगे।",
     ),
     _FaqEntry(
+        ("income", "salary", "occupation", "job", "work", "employ", "आय", "वेतन", "नौकरी", "काम", "रोज़गार"),
+        "One question depends on your earlier answer. If you have no active loan, we ask what you do for a living; "
+        "if you already repay a loan, we ask your monthly take-home income. These answers are kept for "
+        "ABC Credit's team at the sanction stage and don't change the instant result. No proof is needed here.",
+        "एक सवाल आपके पिछले जवाब पर निर्भर करता है। यदि आपका कोई सक्रिय ऋण नहीं है, तो हम पूछते हैं कि आप "
+        "जीविका के लिए क्या करते हैं; यदि आप पहले से ऋण चुका रहे हैं, तो हम आपकी मासिक आय पूछते हैं। ये जवाब "
+        "स्वीकृति चरण के लिए ABC Credit की टीम के पास रहते हैं और तुरंत मिलने वाले परिणाम को नहीं बदलते। "
+        "इस चैट में किसी प्रमाण की ज़रूरत नहीं है।",
+    ),
+    _FaqEntry(
         ("otp", "phone", "mobile", "pan", "aadhaar", "verif", "identity", "कोड", "सत्यापन", "पैन", "फ़ोन",
          "मोबाइल", "आधार", "पहचान"),
         "We don't ask for your phone number, PAN, Aadhaar or any identity documents in this chat. "
-        "Only six questions about you, the vehicle and the loan are needed.",
+        "Only eight short questions about you, the vehicle and the loan are needed.",
         "इस चैट में हम आपका फ़ोन नंबर, PAN, आधार या कोई पहचान दस्तावेज़ नहीं माँगते। केवल आपके, वाहन और ऋण "
-        "के बारे में छह सवाल पूछे जाते हैं।",
+        "के बारे में आठ छोटे सवाल पूछे जाते हैं।",
     ),
     _FaqEntry(
         ("reject", "declin", "not approved", "denied", "why", "अस्वीकृत", "क्यों", "मना"),
@@ -328,23 +346,23 @@ _FAQ = (
     _FaqEntry(
         ("long", "time", "fast", "quick", "step", "process", "how do", "apply", "start", "समय", "कितनी देर",
          "प्रक्रिया", "चरण", "आवेदन"),
-        "It takes about 2 minutes: answer six quick questions, review your answers, then submit. "
+        "It takes about 2 minutes: answer eight quick questions, review your answers, then submit. "
         "You'll see the result right away.",
-        "इसमें लगभग 2 मिनट लगते हैं: छह छोटे सवालों के जवाब दें, अपने जवाब देखें और जमा करें। परिणाम "
+        "इसमें लगभग 2 मिनट लगते हैं: आठ छोटे सवालों के जवाब दें, अपने जवाब देखें और जमा करें। परिणाम "
         "तुरंत दिखेगा।",
     ),
     _FaqEntry(
         ("change", "edit", "mistake", "wrong", "बदल", "गलती", "सुधार"),
-        "Answers are locked once all six questions are answered, so start a new application if something "
+        "Answers are locked once all questions are answered, so start a new application if something "
         "needs to change.",
-        "सभी छह सवालों के जवाब देने के बाद जवाब लॉक हो जाते हैं, इसलिए कुछ बदलना हो तो नया आवेदन शुरू करें।",
+        "सभी सवालों के जवाब देने के बाद जवाब लॉक हो जाते हैं, इसलिए कुछ बदलना हो तो नया आवेदन शुरू करें।",
     ),
     _FaqEntry(
         ("safe", "secure", "privacy", "data", "fair", "bias", "gender", "caste", "religion", "सुरक्षित",
          "गोपनीय", "डेटा", "निष्पक्ष", "भेदभाव", "लिंग", "जाति", "धर्म"),
-        "We never ask for your name, phone, PAN, income, gender, religion or caste, and none of these affect "
+        "We never ask for your name, phone, PAN, gender, religion or caste, and none of these affect "
         "the result. Your answers are used only to assess this application.",
-        "हम कभी आपका नाम, फ़ोन, PAN, आय, लिंग, धर्म या जाति नहीं पूछते, और इनका परिणाम पर कोई असर नहीं "
+        "हम कभी आपका नाम, फ़ोन, PAN, लिंग, धर्म या जाति नहीं पूछते, और इनका परिणाम पर कोई असर नहीं "
         "होता। आपके जवाब केवल इस आवेदन के आकलन के लिए उपयोग होते हैं।",
     ),
     _FaqEntry(
