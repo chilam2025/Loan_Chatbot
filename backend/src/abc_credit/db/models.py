@@ -210,5 +210,9 @@ class DecisionModel(Base):
     decided_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
     # Factor names and strengths only (no raw values, no numbers), safe to show applicants.
     explanation: Mapped[dict[str, Any] | None] = mapped_column(JSON)
+    # Amount an approval covers: the requested loan, or the largest amount the model
+    # approves when the adaptive chatbot never asked the loan amount (revision 0005).
+    approved_loan_limit: Mapped[int | None] = mapped_column(Integer)
+    approved_loan_basis: Mapped[str | None] = mapped_column(String(16))
 
     application: Mapped[ApplicationModel] = relationship(back_populates="decision")

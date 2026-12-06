@@ -27,6 +27,7 @@ export default {
   savedAnswersNotice: "Your previously saved answers remain with your application.", submit: "Submit application",
   // Results
   resultTitle: "Your result", resultIntro: "Thanks for your patience — your result is ready.",
+  approvedAmount: "Approved loan amount: {amount}.", approvedUpTo: "You can borrow up to {amount}. Choose the exact amount and vehicle when you review the sanction documents.",
   approved: "Good news — your application has been approved in principle!",
   declinedDecision: "We’re sorry — we can’t approve this application at this time.",
   decisionUnknown: "Your result is unavailable right now. Please contact support.",

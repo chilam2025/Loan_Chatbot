@@ -33,6 +33,7 @@ from abc_credit.services.adaptive_questioning import (
     QuestionPlanner,
     partial_model_payload,
 )
+from abc_credit.services.loan_limit import safe_approved_loan_limit
 from abc_credit.services.questionnaire import model_answers
 from abc_credit.services.reference_data import ReferenceData
 
@@ -236,6 +237,11 @@ class DecisionService:
 
         explanation = self._explain(model, payload)
         decision = DecisionOutcome(prediction.decision)
+        limit = (
+            safe_approved_loan_limit(model, answers, reference)
+            if decision is DecisionOutcome.APPROVED
+            else None
+        )
         masked = masked_payload(payload)
         record = self._repository.record_decision(
             application_id,
@@ -246,6 +252,8 @@ class DecisionService:
             model_provider=model.provider,
             latency_ms=latency_ms,
             explanation=explanation,
+            approved_loan_limit=limit[0] if limit else None,
+            approved_loan_basis=limit[1] if limit else None,
             audit_details={
                 "model_inputs": masked,
                 "questions_asked": sorted(q.value for q in answers),

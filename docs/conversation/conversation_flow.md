@@ -77,6 +77,13 @@ sanction-stage follow-ups (`employment_type` or `net_salary`) are not scored,
 so the adaptive flow skips them unless `ABC_SANCTION_FOLLOW_UPS=on`, which asks
 the active-loan question (if not yet asked) and its follow-up at the end.
 
+Because the chatbot can approve without asking the loan amount, every approval
+names an amount: the requested loan, or "up to ₹X", the largest amount the
+model approves for the answers given. The bank lends at most 90% of the
+on-road price (`ABC_MAX_LOAN_TO_PRICE`); without a price the amount is capped
+at the size of almost all past loans. In the bank's history 90% of loans were
+at or below 90% of the price, and declines rise sharply above it.
+
 Settings: `ABC_ADAPTIVE_QUESTIONS=off` restores the fixed branching flow;
 `ABC_ADAPTIVE_MAX_FLIP_RISK` overrides the stopping tolerance;
 `ABC_MODEL_PROVIDER=mock-adaptive` demos the flow without the private model.

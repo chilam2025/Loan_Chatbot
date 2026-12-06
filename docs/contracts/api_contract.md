@@ -174,9 +174,23 @@ Successful response (`200`):
     "factors_raising_decline_score":[{"factor":"Age","strength":"slight"}],
     "factors_lowering_decline_score":[{"factor":"Vehicle","strength":"moderate"}],
     "caveat":"Factors describe the model score; they are not causes or advice."
-  }
+  },
+  "approved_loan_limit":60000,
+  "approved_loan_basis":"requested"
 }
 ```
+
+Every approval names the amount it covers (`null` for declines):
+`approved_loan_basis` is `requested` when the applicant gave a loan amount
+(`approved_loan_limit` is that amount), or `maximum` when the adaptive chatbot
+decided without asking it. The backend then asks the model for the largest
+amount, in ₹1,000 steps, that is approved together with every smaller amount,
+up to the 99th percentile of past loans (about ₹1,40,000) when no price was
+asked. Lending rule on top: at most 90% of the on-road price when the price is
+known (`ABC_MAX_LOAN_TO_PRICE`, default `0.90`); a requested loan above it is
+approved up to the rule (`maximum`). The frontend shows "Approved loan amount:
+₹X" or "You can borrow up to ₹X". Stored in `decisions` (migration `20261205_0005`) and in
+the decision audit event.
 
 Probability and threshold are audit fields; do not quote them to applicants.
 The explanation contains grouped factor labels and relative strengths only; it

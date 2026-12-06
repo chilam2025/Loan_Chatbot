@@ -268,6 +268,8 @@ def test_decision_audit_records_model_metadata_without_applicant_answers() -> No
         "model_version",
         "model_provider",
         "latency_ms",
+        "approved_loan_limit",
+        "approved_loan_basis",
         "model_inputs",
         "questions_asked",
         "questions_skipped",

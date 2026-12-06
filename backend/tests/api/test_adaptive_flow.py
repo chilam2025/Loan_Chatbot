@@ -68,7 +68,15 @@ def test_clear_case_finishes_before_six_questions_and_is_decided() -> None:
 
     submitted = api.post(f"/api/v1/applications/{application_id}/submit")
     assert submitted.status_code == 200
-    assert submitted.json()["decision"] == "APPROVED"
+    body = submitted.json()
+    assert body["decision"] == "APPROVED"
+    # Every approval names an amount: the requested loan, or the most the model approves.
+    if "loan_amount" in asked:
+        assert (body["approved_loan_limit"], body["approved_loan_basis"]) == (60_000, "requested")
+    else:
+        assert body["approved_loan_basis"] == "maximum"
+        assert 0 < body["approved_loan_limit"] <= LOW_RISK["vehicle_price"]
+    assert api.get(f"/api/v1/applications/{application_id}/decision").json() == body
 
     with service.repository.session_factory() as session:
         event = session.scalar(
@@ -90,6 +98,7 @@ def test_high_risk_case_is_declined_after_adaptive_questions() -> None:
 
     body = api.post(f"/api/v1/applications/{application_id}/submit").json()
     assert body["decision"] == "DECLINED"
+    assert body["approved_loan_limit"] is None
     assert 2 <= len(asked) <= 6
 
 

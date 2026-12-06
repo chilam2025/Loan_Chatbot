@@ -39,6 +39,8 @@ class DecisionRecord:
     decided_at: datetime
     next_action: str
     explanation: dict[str, Any] | None = None
+    approved_loan_limit: int | None = None
+    approved_loan_basis: str | None = None
 
 
 class SQLAlchemyDecisionRepository:
@@ -107,6 +109,8 @@ class SQLAlchemyDecisionRepository:
         latency_ms: float,
         explanation: dict[str, Any] | None = None,
         audit_details: dict[str, Any] | None = None,
+        approved_loan_limit: int | None = None,
+        approved_loan_basis: str | None = None,
     ) -> DecisionRecord:
         """Store the decision; ``audit_details`` carries masked model inputs for the log."""
 
@@ -123,6 +127,8 @@ class SQLAlchemyDecisionRepository:
                 latency_ms=latency_ms,
                 decided_at=timestamp,
                 explanation=explanation,
+                approved_loan_limit=approved_loan_limit,
+                approved_loan_basis=approved_loan_basis,
             )
             application.status = decision.value
             application.next_action = _next_action(decision)
@@ -139,6 +145,8 @@ class SQLAlchemyDecisionRepository:
                     "model_version": model_version,
                     "model_provider": model_provider,
                     "latency_ms": latency_ms,
+                    "approved_loan_limit": approved_loan_limit,
+                    "approved_loan_basis": approved_loan_basis,
                     **(audit_details or {}),
                 },
             )
@@ -191,6 +199,8 @@ class SQLAlchemyDecisionRepository:
                 decided_at=_ensure_utc(stored.decided_at),
                 next_action=application.next_action,
                 explanation=stored.explanation,
+                approved_loan_limit=stored.approved_loan_limit,
+                approved_loan_basis=stored.approved_loan_basis,
             )
 
     @staticmethod

@@ -272,6 +272,13 @@ function renderDecision() {
     el("h2", "review-heading", t("resultTitle")),
     el("p", "decision-result", t({ APPROVED: "approved", DECLINED: "declinedDecision", MANUAL_REVIEW: "manualReview" }[decision] ?? "decisionUnknown")),
   );
+  // Every approval names an amount: the loan asked for, or the most the model approves
+  // when the chatbot decided without asking the loan amount.
+  const limit = state.decision?.approved_loan_limit;
+  if (decision === "APPROVED" && limit) {
+    const key = state.decision.approved_loan_basis === "maximum" ? "approvedUpTo" : "approvedAmount";
+    card.append(el("p", "decision-amount", t(key).replace("{amount}", currency(limit))));
+  }
   const nextActionKey = decision === "MANUAL_REVIEW" ? "nextReview" : {
     review_sanction_documents: "nextApproved",
     view_decision: "nextDeclined",
