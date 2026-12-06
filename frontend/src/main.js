@@ -354,6 +354,13 @@ async function restoreExistingApplication() {
     refresh();
   } catch (error) {
     state.busy = false;
+    if (error?.status === 404) {
+      // The saved application no longer exists (e.g. the local database was reset):
+      // forget it and start fresh instead of failing on every reload.
+      restart();
+      bot(t("applicationNotFound"));
+      return;
+    }
     state.step = "resumeError";
     refresh();
     bot(errorMessage(error));
