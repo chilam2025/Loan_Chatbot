@@ -9,7 +9,7 @@ Same procedure as `catboost-minimal-v3`. In each outer fold the held-out applica
 | | Adaptive chatbot | All six answers |
 |---|---|---|
 | Scored questions asked | 3.73 (3.66–3.78) | 6 |
-| Screens shown (vehicle type + vehicle count as 2) | 3.96 | 7 |
+| Screens shown | 3.73 | 6 |
 | Same decision as with all six answers | 99.0% (98.7%–99.2%) | 100% |
 | Accuracy | 86.1% (85.2%–86.9%) | 86.0% (85.6%–86.6%) |
 | Balanced accuracy | 64.0% (61.7%–66.9%) | 65.2% (64.4%–66.7%) |
@@ -18,4 +18,4 @@ Same procedure as `catboost-minimal-v3`. In each outer fold the held-out applica
 | Average precision | — | 0.1717 |
 | DECLINED recall on the chatbot's applicants | 39.0% (33.8%–46.3%) | 42.3% (37.5%–46.7%) |
 
-Policy: stop when flip risk ≤ 5%, at least 2 questions, always ask age; vehicle costs 2.0 screens (cost weight 0.03).
+Policy: stop when flip risk ≤ 5%, at least 2 questions, always ask age; vehicle question cost 2.0 in close calls (weight 0.03); the vehicle is one screen, models grouped by type.

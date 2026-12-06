@@ -493,7 +493,7 @@ def all_data_report(metadata):
         "|---|---|---|",
         (f"| Scored questions asked | {ada['mean_questions']['mean']:.2f} "
         f"({ada['mean_questions']['min']:.2f}–{ada['mean_questions']['max']:.2f}) | 6 |"),
-        f"| Screens shown (vehicle type + vehicle count as 2) | {ada['mean_screens']['mean']:.2f} | 7 |",
+        f"| Screens shown | {ada['mean_screens']['mean']:.2f} | 6 |",
         f"| Same decision as with all six answers | {_pct(ada['agreement'])} | 100% |",
         f"| Accuracy | {_pct(ada['accuracy'])} | {_pct(six['accuracy'])} |",
         f"| Balanced accuracy | {_pct(ada['balanced_accuracy'])} | {_pct(six['balanced_accuracy'])} |",
@@ -505,8 +505,8 @@ def all_data_report(metadata):
         "",
         (f"Policy: stop when flip risk ≤ {config['max_flip_risk']:.0%}, at least "
         f"{config['min_questions']} questions, always ask {', '.join(config['always_ask'])}; "
-        f"vehicle costs {config['costs'].get('vehicle', 1)} screens "
-        f"(cost weight {config['cost_weight']})."),
+        f"vehicle question cost {config['costs'].get('vehicle', 1)} in close calls "
+        f"(weight {config['cost_weight']}); the vehicle is one screen, models grouped by type."),
         "",
     ])
 
@@ -531,8 +531,12 @@ def main(argv=None):
                         help="nested estimate + final model on all labelled rows (as v3)")
     parser.add_argument("--max-flip-risk", type=float, default=0.05,
                         help="stopping tolerance for --all-data")
+    # Deprioritising the vehicle question in close calls asks fewer questions overall
+    # (nested estimate: 3.73 with this setting, 3.86 without).
     parser.add_argument("--cost-weight", type=float, default=0.03,
-                        help="prefer cheaper questions in close calls (vehicle = 2 screens)")
+                        help="weight of question costs in close calls")
+    parser.add_argument("--vehicle-cost", type=float, default=2.0,
+                        help="relative cost of the vehicle question (others 1)")
     args = parser.parse_args(argv)
 
     from abc_credit.modeling.feature_analysis import load_splits
@@ -547,7 +551,7 @@ def main(argv=None):
         config = PolicyConfig(
             max_flip_risk=args.max_flip_risk, min_questions=args.min_questions,
             always_ask=tuple(q for q in args.always_ask.split(",") if q),
-            costs={"vehicle": 2.0}, cost_weight=args.cost_weight)
+            costs={"vehicle": args.vehicle_cost}, cost_weight=args.cost_weight)
         main_all_data(args, factory, version, config)
         return
 

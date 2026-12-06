@@ -178,7 +178,7 @@ through the simulated chatbot:
 
 | | Adaptive chatbot | hgb-adaptive-v3, all six answers | catboost-minimal-v3 (eight questions) |
 |---|---|---|---|
-| Scored questions / screens | 3.73 / 3.96 | 6 / 7 | 7 scored / 8 |
+| Questions (screens) per applicant | 3.73 (2–6) | 6 | 8 |
 | Same decision as six answers | 99.0% | 100% | — |
 | Accuracy | 86.1% | 86.0% | 87.2% |
 | DECLINED recall | 39.0% (42.3% six answers, same applicants) | 41.9% | 40.8% |
@@ -189,8 +189,11 @@ frequency encoding AP 0.178 (flat 0.174; v2 CatBoost 0.183); answer masking
 costs nothing (0.171 without). Stop tolerance: 3% / 5% / 8% gave 3.89 / 3.68 /
 3.34 questions with 99.7% / 99.3% / 98.2% agreement; 5% is packaged, and
 `ABC_ADAPTIVE_MAX_FLIP_RISK=0.03` trades ~0.2 more questions for decisions
-closer to six answers. Counting the vehicle as two screens in close calls
-(cost weight 0.03) reduced screens from 4.03 to 3.85 with identical decisions.
+closer to six answers. In the adaptive flow the vehicle is one screen (all
+models, grouped by type; no type question). Giving the vehicle question a
+small cost in close calls (`--vehicle-cost 2 --cost-weight 0.03`) asks fewer
+questions overall with identical decisions: 3.73 in the nested estimate
+against 3.86 without it (two outer folds measured).
 Age is always asked (18–60 policy); dropping it would save ~0.65 questions.
 
 **Next step.** On a machine with CatBoost, run the script with

@@ -184,7 +184,14 @@ function renderQuestionInput(question) {
   if (question.answer_type === "choice") {
     input = document.createElement("select");
     const placeholder = el("option", "", t("choose")); placeholder.value = ""; input.append(placeholder);
-    for (const choice of question.choices) { const option = el("option", "", choice.label); option.value = choice.value; input.append(option); }
+    // Long lists (vehicle models) arrive with a group per choice: show them under headings.
+    const groups = new Map();
+    for (const choice of question.choices) {
+      const option = el("option", "", choice.label); option.value = choice.value;
+      if (!choice.group) { input.append(option); continue; }
+      if (!groups.has(choice.group)) { const optgroup = document.createElement("optgroup"); optgroup.label = choice.group; groups.set(choice.group, optgroup); input.append(optgroup); }
+      groups.get(choice.group).append(option);
+    }
   } else {
     input = document.createElement("input"); input.autocomplete = "off";
     if (question.answer_type === "integer") {

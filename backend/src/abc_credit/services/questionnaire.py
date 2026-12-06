@@ -259,10 +259,20 @@ def _choices(
             raise ReferenceDataUnavailableError("vehicle catalogue is not loaded")
         vehicle_type = (answers or {}).get(QuestionId.VEHICLE_TYPE)
         # Vehicle names are product names, so the label is the same in every locale.
+        if vehicle_type is not None:
+            return [
+                QuestionChoice(value=v.value, label=v.label)
+                for v in reference.vehicles
+                if v.product_code == vehicle_type
+            ]
+        # No type asked (adaptive flow): one list, grouped under the type names.
+        types = QUESTION_BY_ID[QuestionId.VEHICLE_TYPE].choices
+        order = {choice.value: index for index, choice in enumerate(types)}
+        names = {choice.value: choice.labels[locale] for choice in types}
+        vehicles = sorted(reference.vehicles, key=lambda v: order.get(v.product_code, len(order)))
         return [
-            QuestionChoice(value=v.value, label=v.label)
-            for v in reference.vehicles
-            if vehicle_type is None or v.product_code == vehicle_type
+            QuestionChoice(value=v.value, label=v.label, group=names.get(v.product_code))
+            for v in vehicles
         ]
     return [
         QuestionChoice(value=choice.value, label=choice.labels[locale])

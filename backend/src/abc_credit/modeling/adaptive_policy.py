@@ -293,8 +293,8 @@ def simulate(policy: AdaptivePolicy, frame: pd.DataFrame, *, seed: int = 0) -> p
             answered.append(step.next_question)
         records.append({
             "questions_asked": len(step.answered),
-            # What the applicant sees: choosing the vehicle also asks its type first.
-            "screens_shown": len(step.answered) + int("vehicle" in step.answered),
+            # One screen per question (the vehicle list is grouped by type).
+            "screens_shown": len(step.answered),
             "order": ",".join(answered),
             "stop_reason": step.reason,
             "probability_adaptive": step.probability_declined,

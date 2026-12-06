@@ -61,10 +61,10 @@ def test_clear_case_finishes_before_six_questions_and_is_decided() -> None:
 
     assert "age" in asked
     assert len(set(asked) & SCORED) < 6
-    assert "vehicle" not in asked or asked.index("vehicle_type") == asked.index("vehicle") - 1
+    assert "vehicle_type" not in asked  # the vehicle is one grouped list
     assert progress["status"] == "READY_FOR_REVIEW"
     assert progress["finished_early"] is True
-    assert progress["total_questions"] == 7
+    assert progress["total_questions"] == 6
 
     submitted = api.post(f"/api/v1/applications/{application_id}/submit")
     assert submitted.status_code == 200
@@ -90,7 +90,7 @@ def test_high_risk_case_is_declined_after_adaptive_questions() -> None:
 
     body = api.post(f"/api/v1/applications/{application_id}/submit").json()
     assert body["decision"] == "DECLINED"
-    assert 2 <= len(asked) <= 7
+    assert 2 <= len(asked) <= 6
 
 
 def test_next_question_is_stable_between_requests() -> None:

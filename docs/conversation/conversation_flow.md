@@ -25,7 +25,7 @@ documents) are collected.
 |---|---|---|---|
 | Welcome | Introduce the vehicle-loan application and prototype. | None. | Do not promise approval or a real lender decision. |
 | Consent | Explain how the answers are used and that no identity details are needed. | On Yes, create an application with the selected locale and consent. | On No, stop without collecting application details. |
-| Branching questionnaire | Render localized prompts and answer controls from the API. | Age, pincode, vehicle type, vehicle (filtered by type), vehicle price, loan amount, active-loan status, then occupation (no active loan) or monthly income (active loan). With the adaptive model, the model picks the order of the scored questions and stops early once the decision is settled; follow-ups only with `ABC_SANCTION_FOLLOW_UPS=on`. | Backend supplies order, branching, options, limits, and validation. |
+| Branching questionnaire | Render localized prompts and answer controls from the API. | Age, pincode, vehicle type, vehicle (filtered by type), vehicle price, loan amount, active-loan status, then occupation (no active loan) or monthly income (active loan). With the adaptive model, the model picks the order of the scored questions and stops early once the decision is settled; the vehicle is one grouped list (no type question); follow-ups only with `ABC_SANCTION_FOLLOW_UPS=on`. | Backend supplies order, branching, options, limits, and validation. |
 | Review | Show the answers and ask the applicant to confirm submission. | Submit exactly once through the backend. | Disable repeat submission while pending. Preserve the review screen if the API rejects the request. |
 | Decision | Show `APPROVED` or `DECLINED` and the next step. | The submit response includes the recorded decision; GET decision can retrieve it later. | Do not display probability, threshold, model details or explanation factors. |
 | Start again | Offer a new application. | Clear client state and require new consent. | Do not reuse previous answers or application identifiers. |
@@ -67,11 +67,12 @@ policy in `modeling/adaptive_policy.py`):
 3. **stops** when the flip risk is at most 5%, at least two questions are
    answered and `age` (the 18–60 policy) is answered;
 4. otherwise **asks** the question (looking one further question ahead) that
-   leaves the least expected disagreement. The vehicle costs two screens
-   (type, then model), so close calls go to a cheaper question.
+   leaves the least expected disagreement.
 
-The branching rules still shape how questions are asked: choosing the vehicle
-asks `vehicle_type` first and then offers only models of that type. The
+The vehicle is a single screen in the adaptive flow: `vehicle_type` is not
+asked; the model list arrives with each choice's `group` (Motorcycle, Scooter,
+Moped, Electric two-wheeler, localized) and the frontend shows it under those
+headings. The fixed branching flow still asks the type and filters the list. The
 sanction-stage follow-ups (`employment_type` or `net_salary`) are not scored,
 so the adaptive flow skips them unless `ABC_SANCTION_FOLLOW_UPS=on`, which asks
 the active-loan question (if not yet asked) and its follow-up at the end.

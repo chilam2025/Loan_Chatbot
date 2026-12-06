@@ -7,7 +7,7 @@ import pytest
 from abc_credit.integrations.model import MockAdaptiveLoanModel, MockLoanModel
 from abc_credit.schemas.questionnaire import QuestionId
 from abc_credit.services.adaptive_questioning import QuestionPlanner, partial_model_payload
-from abc_credit.services.questionnaire import next_question
+from abc_credit.services.questionnaire import QUESTION_BY_ID, localize_question, next_question
 from abc_credit.services.reference_data import load_configured_reference_data
 
 VEHICLE = "APACHE 200 4V 1CH - R MODE BSVI"
@@ -85,23 +85,32 @@ def test_dynamic_planner_asks_each_question_at_most_once(reference) -> None:
     planner = QuestionPlanner.from_model(MockAdaptiveLoanModel(), reference)
     answers = answer_all(planner, FULL)
     assert QuestionId.AGE in answers  # eligibility question is always asked
-    assert 2 <= len(answers) <= 7
+    assert 2 <= len(answers) <= 6
     # Follow-ups are unscored and off by default.
     assert not {QuestionId.EMPLOYMENT_TYPE, QuestionId.NET_SALARY} & answers.keys()
 
 
-def test_vehicle_type_is_asked_right_before_the_vehicle(reference) -> None:
+def test_vehicle_is_one_screen_without_the_type_question(reference) -> None:
     planner = QuestionPlanner.from_model(MockAdaptiveLoanModel(), reference)
     for seed in range(20):
-        order: list = []
-        answers: dict = {}
-        application = UUID(int=seed)
-        while (step := planner.plan(answers, application)).question_id is not None:
-            order.append(step.question_id)
-            answers[step.question_id] = FULL[step.question_id]
-        assert (QuestionId.VEHICLE in order) == (QuestionId.VEHICLE_TYPE in order)
-        if QuestionId.VEHICLE in order:
-            assert order.index(QuestionId.VEHICLE) == order.index(QuestionId.VEHICLE_TYPE) + 1
+        answers = answer_all(planner, FULL, application=UUID(int=seed))
+        assert QuestionId.VEHICLE_TYPE not in answers
+        assert len(answers) <= 6
+
+
+def test_vehicle_list_is_grouped_by_type_when_no_type_was_asked(reference) -> None:
+    vehicle = QUESTION_BY_ID[QuestionId.VEHICLE]
+    grouped = localize_question(vehicle, "en-IN", reference, {}).choices
+    assert len(grouped) == len(reference.vehicles)
+    assert all(choice.group for choice in grouped)
+    groups = [choice.group for choice in grouped]
+    assert groups == sorted(groups, key=groups.index)  # each group is contiguous
+    assert grouped[0].group == "Motorcycle"
+    hindi = localize_question(vehicle, "hi-IN", reference, {}).choices
+    assert hindi[0].group == "मोटरसाइकिल"
+    # The fixed branching flow still filters by the type asked, with no groups.
+    filtered = localize_question(vehicle, "en-IN", reference, {QuestionId.VEHICLE_TYPE: "SC"})
+    assert filtered.choices and all(choice.group is None for choice in filtered.choices)
 
 
 def test_follow_up_is_asked_at_the_end_when_enabled(reference) -> None:
@@ -111,7 +120,7 @@ def test_follow_up_is_asked_at_the_end_when_enabled(reference) -> None:
     assert QuestionId.PAST_LOANS_ACTIVE in answers
     assert QuestionId.NET_SALARY in answers  # active loan -> monthly income
     assert QuestionId.EMPLOYMENT_TYPE not in answers
-    assert planner.max_questions(answers) == 8
+    assert planner.max_questions(answers) == 7
 
 
 def test_required_for_submission_matches_the_plan(reference) -> None:

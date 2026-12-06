@@ -114,9 +114,9 @@ class QuestionPlanner:
     Without one, the branching questionnaire's own rules apply unchanged
     (``questionnaire.next_question``). With one, the policy picks the next
     *scored* question (age, pincode, vehicle, vehicle price, loan amount,
-    active loans) and when to stop. The branching rules still shape how a
-    choice is asked: picking the vehicle first asks its type, so the model list
-    is filtered. The sanction-stage follow-ups (occupation or monthly income)
+    active loans) and when to stop. The vehicle is one screen: the full model
+    list grouped by vehicle type, instead of asking the type first. The
+    sanction-stage follow-ups (occupation or monthly income)
     are not scored; they are asked at the end only when
     ``ABC_SANCTION_FOLLOW_UPS=on``.
     """
@@ -149,8 +149,8 @@ class QuestionPlanner:
 
         if self._policy is None:
             return total_questions(dict(answers))
-        # Six scored questions plus the vehicle type, plus one follow-up if enabled.
-        return len(SCORED_QUESTIONS) + 1 + (1 if self._ask_follow_ups else 0)
+        # Six scored questions, plus one follow-up if enabled.
+        return len(SCORED_QUESTIONS) + (1 if self._ask_follow_ups else 0)
 
     def plan(
         self,
@@ -160,7 +160,7 @@ class QuestionPlanner:
         answers = relevant_answers(dict(answers))
         if self._policy is None or self._reference is None:
             return self._fixed(answers)
-        # A vehicle type was just answered: the policy already chose the vehicle.
+        # Older applications may have a type answered already: finish that pair.
         if QuestionId.VEHICLE_TYPE in answers and QuestionId.VEHICLE not in answers:
             return PlannedStep(QuestionId.VEHICLE, adaptive=True)
         try:
@@ -172,10 +172,7 @@ class QuestionPlanner:
             logger.warning("adaptive_planner_failed error_type=%s", type(error).__name__)
             return self._fixed(answers)
         if not step.complete:
-            question = QuestionId(step.next_question)
-            if question is QuestionId.VEHICLE and QuestionId.VEHICLE_TYPE not in answers:
-                question = QuestionId.VEHICLE_TYPE
-            return PlannedStep(question, adaptive=True, policy=step)
+            return PlannedStep(QuestionId(step.next_question), adaptive=True, policy=step)
         follow_up = self._follow_up(answers)
         if follow_up is not None:
             return PlannedStep(follow_up, adaptive=True, policy=step)

@@ -74,10 +74,12 @@ straight to `READY_FOR_REVIEW` (next action `review_and_submit`).
 With a partial-answer model (`hgb-adaptive-v3`, `catboost-adaptive-v3` or
 `mock-adaptive`), `adaptive` is `true`: the backend's model picks each scored
 question from the answers so far and stops once the remaining answers are
-unlikely to change the decision (`finished_early: true`). Choosing the vehicle
-still asks `vehicle_type` first. The unscored follow-ups (`employment_type`,
+unlikely to change the decision (`finished_early: true`). `vehicle_type` is not
+asked; the `vehicle` question lists every model, and each choice carries a
+localized `group` (its vehicle type) for display under headings. Choices
+without a group omit the field. The unscored follow-ups (`employment_type`,
 `net_salary`) are asked only with `ABC_SANCTION_FOLLOW_UPS=on`.
-`total_questions` is then an upper bound (7, or 8 with follow-ups). Clients
+`total_questions` is then an upper bound (6, or 7 with follow-ups). Clients
 must render whatever `question` the server returns and must not assume a fixed
 order. The same application always gets the same next question for the same
 answers. With any other model (`catboost-minimal-v3`) the branching rules
