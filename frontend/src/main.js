@@ -411,12 +411,26 @@ function restart() {
   bot(t("welcome")); refresh();
 }
 
+// Say what is allowed (e.g. "Enter an amount from ₹1,000 to ₹10,00,000.") instead of a generic error.
+function validityMessage(input) {
+  const question = state.question;
+  const { rangeUnderflow, rangeOverflow } = input.validity;
+  if (question && (rangeUnderflow || rangeOverflow)) {
+    const show = (value) => (CURRENCY_QUESTIONS.has(question.question_id) ? currency(value) : new Intl.NumberFormat(locale()).format(value));
+    const { minimum, maximum } = question;
+    if (minimum !== null && maximum !== null) return t("outOfRange").replace("{min}", show(minimum)).replace("{max}", show(maximum));
+    if (minimum !== null) return t("tooSmall").replace("{min}", show(minimum));
+    if (maximum !== null) return t("tooLarge").replace("{max}", show(maximum));
+  }
+  return t("validationSummary");
+}
+
 form.addEventListener("submit", (event) => {
   event.preventDefault();
   const input = $("#answer");
   if (!input) return;
   const raw = input.value.trim();
-  if (!raw || !input.checkValidity()) { showError(t("validationSummary")); input.focus(); return; }
+  if (!raw || !input.checkValidity()) { showError(validityMessage(input)); input.focus(); return; }
   state.draftAnswer = raw;
   withBusy(async () => {
     try {

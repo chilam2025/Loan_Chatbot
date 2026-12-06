@@ -14,6 +14,7 @@ export default {
   yes: "Yes, continue", no: "No, thank you",
   consentDeclined: "No problem. We won’t collect any details. You can come back whenever you’re ready.",
   choose: "Choose an option", continue: "Continue", working: "Please wait…", currencyPrefix: "₹",
+  outOfRange: "Enter a number from {min} to {max}.", tooSmall: "Enter at least {min}.", tooLarge: "Enter no more than {max}.",
   validationSummary: "Please check your answer and try again.", wholeNumber: "Enter a whole number.",
   ageHelp: "You need to be between 18 and 60 years old.", pincodeHelp: "Six digits, for example 110001.",
   vehicleHelp: "Pick the exact model you plan to buy.", vehicle_priceHelp: "Include registration and insurance.",
