@@ -64,6 +64,8 @@ def _questionnaire_response(progress: QuestionnaireProgress) -> QuestionnaireRes
         total_questions=progress.total_questions,
         next_action=progress.application.next_action,
         question=progress.question,
+        adaptive=progress.adaptive,
+        finished_early=progress.finished_early,
     )
 
 

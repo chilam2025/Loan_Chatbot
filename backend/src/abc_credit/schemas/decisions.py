@@ -54,3 +54,8 @@ class DecisionResponse(BaseModel):
     decided_at: datetime
     next_action: str
     explanation: DecisionExplanation | None = None
+    # Amount the approval covers (APPROVED only). "requested": the loan amount the
+    # applicant gave. "maximum": the largest amount the model approves, when the
+    # adaptive chatbot decided without asking the loan amount.
+    approved_loan_limit: int | None = None
+    approved_loan_basis: Literal["requested", "maximum"] | None = None

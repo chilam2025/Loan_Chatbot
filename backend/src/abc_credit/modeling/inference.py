@@ -22,6 +22,8 @@ def load_model(path):
         "catboost-minimal-v1",
         "catboost-minimal-v2",
         "catboost-minimal-v3",
+        "catboost-adaptive-v3",
+        "hgb-adaptive-v3",
     }
 
     if metadata["model_version"] not in supported_versions:
@@ -49,7 +51,11 @@ def predict_applications(bundle, records):
     features = metadata["feature_columns"]
 
     missing = sorted(set(features) - set(frame.columns))
-    if missing:
+    if missing and metadata.get("supports_partial_applications"):
+        # Partial-answer models treat an absent field as an unanswered question.
+        for column in missing:
+            frame[column] = None
+    elif missing:
         raise ValueError(f"Missing required fields: {missing}")
 
     # Select the contract fields; extra fields never enter the model.

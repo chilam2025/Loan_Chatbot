@@ -28,13 +28,20 @@ from abc_credit.integrations.model import (
 from abc_credit.modeling.reference_tables import build_minimal_payload
 from abc_credit.schemas.decisions import DecisionOutcome
 from abc_credit.schemas.questionnaire import AnswerValue, QuestionId
-from abc_credit.services.questionnaire import model_answers, required_for
+from abc_credit.services.adaptive_questioning import (
+    SCORED_QUESTIONS,
+    QuestionPlanner,
+    partial_model_payload,
+)
+from abc_credit.services.loan_limit import safe_approved_loan_limit
+from abc_credit.services.questionnaire import model_answers
 from abc_credit.services.reference_data import ReferenceData
 
 EXPECTED_MODEL_VERSION_ENV = "ABC_EXPECTED_MODEL_VERSION"
 HIDDEN_FACTORS_ENV = "ABC_HIDDEN_EXPLANATION_FACTORS"
 # Location can act as a proxy for protected characteristics, so it is hidden by default.
-DEFAULT_HIDDEN_FACTORS = "Location"
+# "Questions answered" (adaptive model) says nothing useful to an applicant.
+DEFAULT_HIDDEN_FACTORS = "Location,Questions answered"
 MODEL_VERSION_PATTERN = r"[A-Za-z0-9][A-Za-z0-9._-]{0,63}"
 
 logger = logging.getLogger(__name__)
@@ -98,6 +105,18 @@ def build_model_payload(
     return build_minimal_payload(model_answers(answers), reference.tables)
 
 
+def payload_for_model(
+    model: LoanModel,
+    answers: dict[QuestionId, AnswerValue],
+    reference: ReferenceData,
+) -> ModelPayload:
+    """Partial-answer models get every field (None when unasked); others the full contract."""
+
+    if getattr(model, "supports_partial", False):
+        return partial_model_payload(answers, reference)  # type: ignore[return-value]
+    return build_model_payload(answers, reference)
+
+
 def masked_payload(payload: ModelPayload) -> dict[str, Any]:
     """The ten model fields for logs, with the pincode reduced to its first three digits."""
 
@@ -141,9 +160,11 @@ class DecisionService:
         repository: SQLAlchemyDecisionRepository,
         model: LoanModel | None,
         reference_data: ReferenceData | None,
+        planner: QuestionPlanner | None = None,
     ) -> None:
         if model is not None:
             validate_model(model)
+        self._planner = planner or QuestionPlanner.from_model(model, reference_data)
         self._repository = repository
         self._model = model
         self._reference_data = reference_data
@@ -155,6 +176,12 @@ class DecisionService:
     @property
     def reference_data(self) -> ReferenceData | None:
         return self._reference_data
+
+    @property
+    def planner(self) -> QuestionPlanner:
+        """Shared with the application service so both agree on when questioning ends."""
+
+        return self._planner
 
     @property
     def ready(self) -> bool:
@@ -171,7 +198,10 @@ class DecisionService:
         try:
             answers = self._repository.claim_for_submission(
                 application_id,
-                required_questions=required_for,
+                # Branching rules, or the adaptive planner, decide what is required.
+                required_questions=lambda answers: self._planner.required_for(
+                    answers, application_id
+                ),
             )
         except RepositoryNotFoundError as error:
             raise DecisionNotFoundError(str(application_id)) from error
@@ -181,8 +211,8 @@ class DecisionService:
             raise MissingAnswersError(error.missing_questions) from error
 
         try:
-            payload = build_model_payload(answers, reference)
-        except ValueError as error:
+            payload = payload_for_model(model, answers, reference)
+        except (ValueError, KeyError) as error:
             self._repository.release_submission(application_id, reason="InvalidPayload")
             raise InvalidSubmissionError(str(error)) from error
 
@@ -207,6 +237,11 @@ class DecisionService:
 
         explanation = self._explain(model, payload)
         decision = DecisionOutcome(prediction.decision)
+        limit = (
+            safe_approved_loan_limit(model, answers, reference)
+            if decision is DecisionOutcome.APPROVED
+            else None
+        )
         masked = masked_payload(payload)
         record = self._repository.record_decision(
             application_id,
@@ -217,16 +252,26 @@ class DecisionService:
             model_provider=model.provider,
             latency_ms=latency_ms,
             explanation=explanation,
-            audit_details={"model_inputs": masked},
+            approved_loan_limit=limit[0] if limit else None,
+            approved_loan_basis=limit[1] if limit else None,
+            audit_details={
+                "model_inputs": masked,
+                "questions_asked": sorted(q.value for q in answers),
+                # Scored questions the adaptive planner decided were not needed.
+                "questions_skipped": sorted(q.value for q in SCORED_QUESTIONS - answers.keys()),
+                "adaptive_questions": self._planner.adaptive,
+                "question_count": len(answers),
+            },
         )
         logger.info(
             "model_decision_recorded model_version=%s threshold=%.5f probability_declined=%.5f "
-            "decision=%s latency_ms=%.3f model_inputs=%s",
+            "decision=%s latency_ms=%.3f questions=%d model_inputs=%s",
             record.model_version,
             record.threshold,
             record.probability_declined,
             record.decision.value,
             record.latency_ms,
+            len(answers),
             masked,
         )
         return record

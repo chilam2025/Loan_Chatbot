@@ -66,10 +66,24 @@ Returns non-sensitive application metadata. Unknown IDs return `404`.
 ### `GET /api/v1/applications/{application_id}/next-question`
 
 Returns the next localized question, `answered_questions`,
-`total_questions`, application status, and next action. The next question
-depends on earlier answers (see below). When every question that applies is
-answered, `question` is `null` and the application moves straight to
-`READY_FOR_REVIEW` (next action `review_and_submit`).
+`total_questions`, application status, next action, `adaptive` and
+`finished_early`. The next question depends on earlier answers (see below).
+When questioning is finished, `question` is `null` and the application moves
+straight to `READY_FOR_REVIEW` (next action `review_and_submit`).
+
+With a partial-answer model (`hgb-adaptive-v3`, `catboost-adaptive-v3` or
+`mock-adaptive`), `adaptive` is `true`: the backend's model picks each scored
+question from the answers so far and stops once the remaining answers are
+unlikely to change the decision (`finished_early: true`). `vehicle_type` is not
+asked; the `vehicle` question lists every model, and each choice carries a
+localized `group` (its vehicle type) for display under headings. Choices
+without a group omit the field. The unscored follow-ups (`employment_type`,
+`net_salary`) are asked only with `ABC_SANCTION_FOLLOW_UPS=on`.
+`total_questions` is then an upper bound (6, or 7 with follow-ups). Clients
+must render whatever `question` the server returns and must not assume a fixed
+order. The same application always gets the same next question for the same
+answers. With any other model (`catboost-minimal-v3`) the branching rules
+below apply unchanged and `adaptive` is `false`.
 
 ### `PATCH /api/v1/applications/{application_id}/answers`
 
@@ -160,9 +174,23 @@ Successful response (`200`):
     "factors_raising_decline_score":[{"factor":"Age","strength":"slight"}],
     "factors_lowering_decline_score":[{"factor":"Vehicle","strength":"moderate"}],
     "caveat":"Factors describe the model score; they are not causes or advice."
-  }
+  },
+  "approved_loan_limit":60000,
+  "approved_loan_basis":"requested"
 }
 ```
+
+Every approval names the amount it covers (`null` for declines):
+`approved_loan_basis` is `requested` when the applicant gave a loan amount
+(`approved_loan_limit` is that amount), or `maximum` when the adaptive chatbot
+decided without asking it. The backend then asks the model for the largest
+amount, in ₹1,000 steps, that is approved together with every smaller amount,
+up to the 99th percentile of past loans (about ₹1,40,000) when no price was
+asked. Lending rule on top: at most 90% of the on-road price when the price is
+known (`ABC_MAX_LOAN_TO_PRICE`, default `0.90`); a requested loan above it is
+approved up to the rule (`maximum`). The frontend shows "Approved loan amount:
+₹X" or "You can borrow up to ₹X". Stored in `decisions` (migration `20261205_0005`) and in
+the decision audit event.
 
 Probability and threshold are audit fields; do not quote them to applicants.
 The explanation contains grouped factor labels and relative strengths only; it

@@ -168,12 +168,25 @@ function showError(message) {
   messages.append(alert);
   messages.scrollTop = messages.scrollHeight;
 }
+// The backend rejects a loan above the vehicle price; say so, naming the earlier answer
+// when this session still has it (a restored application does not show old answers).
+function answerRuleMessage(error) {
+  if (typeof error?.detail !== "string" || !error.detail.includes("must not exceed vehicle_price")) return null;
+  const earlier = (id) => state.answers.find((answer) => answer.question_id === id)?.display;
+  if (state.question?.question_id === "vehicle_price") {
+    const loan = earlier("loan_amount");
+    return loan ? t("priceBelowLoanAmount").replace("{loan}", loan) : t("priceBelowLoan");
+  }
+  const price = earlier("vehicle_price");
+  return price ? t("loanAbovePriceAmount").replace("{price}", price) : t("loanAbovePrice");
+}
+
 function errorMessage(error) {
   if (error?.status === 0) return t("backendOffline");
   if (error?.status === 503) return t("serviceUnavailable");
   if (error?.status === 409) return t("applicationConflict");
   if (error?.status === 404) return t("applicationNotFound");
-  if (error?.status === 422) return t("validationSummary");
+  if (error?.status === 422) return answerRuleMessage(error) ?? t("validationSummary");
   if (error?.status >= 500) return t("serviceUnavailable");
   if (error?.status == null && typeof error?.detail === "string") return error.detail;
   return t("validationSummary");
@@ -184,7 +197,14 @@ function renderQuestionInput(question) {
   if (question.answer_type === "choice") {
     input = document.createElement("select");
     const placeholder = el("option", "", t("choose")); placeholder.value = ""; input.append(placeholder);
-    for (const choice of question.choices) { const option = el("option", "", choice.label); option.value = choice.value; input.append(option); }
+    // Long lists (vehicle models) arrive with a group per choice: show them under headings.
+    const groups = new Map();
+    for (const choice of question.choices) {
+      const option = el("option", "", choice.label); option.value = choice.value;
+      if (!choice.group) { input.append(option); continue; }
+      if (!groups.has(choice.group)) { const optgroup = document.createElement("optgroup"); optgroup.label = choice.group; groups.set(choice.group, optgroup); input.append(optgroup); }
+      groups.get(choice.group).append(option);
+    }
   } else {
     input = document.createElement("input"); input.autocomplete = "off";
     if (question.answer_type === "integer") {
@@ -265,6 +285,13 @@ function renderDecision() {
     el("h2", "review-heading", t("resultTitle")),
     el("p", "decision-result", t({ APPROVED: "approved", DECLINED: "declinedDecision", MANUAL_REVIEW: "manualReview" }[decision] ?? "decisionUnknown")),
   );
+  // Every approval names an amount: the loan asked for, or the most the model approves
+  // when the chatbot decided without asking the loan amount.
+  const limit = state.decision?.approved_loan_limit;
+  if (decision === "APPROVED" && limit) {
+    const key = state.decision.approved_loan_basis === "maximum" ? "approvedUpTo" : "approvedAmount";
+    card.append(el("p", "decision-amount", t(key).replace("{amount}", currency(limit))));
+  }
   const nextActionKey = decision === "MANUAL_REVIEW" ? "nextReview" : {
     review_sanction_documents: "nextApproved",
     view_decision: "nextDeclined",
@@ -347,6 +374,13 @@ async function restoreExistingApplication() {
     refresh();
   } catch (error) {
     state.busy = false;
+    if (error?.status === 404) {
+      // The saved application no longer exists (e.g. the local database was reset):
+      // forget it and start fresh instead of failing on every reload.
+      restart();
+      bot(t("applicationNotFound"));
+      return;
+    }
     state.step = "resumeError";
     refresh();
     bot(errorMessage(error));
@@ -358,7 +392,9 @@ function showQuestionnaire(progress) {
   if (progress.question) {
     state.step = "question"; state.question = progress.question; bot(progress.question.prompt);
   } else {
-    state.step = "review"; state.question = null; bot(t("review"));
+    state.step = "review"; state.question = null;
+    // The adaptive backend may stop early once the remaining answers could not change the outcome.
+    bot(progress.finished_early ? t("reviewEarly").replace("{count}", String(progress.answered_questions)) : t("review"));
   }
 }
 
@@ -376,7 +412,7 @@ async function handleAnswer(raw) {
   state.draftAnswer = undefined;
   const display = String(displayAnswer(question, raw));
   applicant(display);
-  state.answers.push({ prompt: question.prompt, display });
+  state.answers.push({ question_id: question.question_id, prompt: question.prompt, display });
   showQuestionnaire(progress);
 }
 
@@ -395,12 +431,26 @@ function restart() {
   bot(t("welcome")); refresh();
 }
 
+// Say what is allowed (e.g. "Enter an amount from ₹1,000 to ₹10,00,000.") instead of a generic error.
+function validityMessage(input) {
+  const question = state.question;
+  const { rangeUnderflow, rangeOverflow } = input.validity;
+  if (question && (rangeUnderflow || rangeOverflow)) {
+    const show = (value) => (CURRENCY_QUESTIONS.has(question.question_id) ? currency(value) : new Intl.NumberFormat(locale()).format(value));
+    const { minimum, maximum } = question;
+    if (minimum !== null && maximum !== null) return t("outOfRange").replace("{min}", show(minimum)).replace("{max}", show(maximum));
+    if (minimum !== null) return t("tooSmall").replace("{min}", show(minimum));
+    if (maximum !== null) return t("tooLarge").replace("{max}", show(maximum));
+  }
+  return t("validationSummary");
+}
+
 form.addEventListener("submit", (event) => {
   event.preventDefault();
   const input = $("#answer");
   if (!input) return;
   const raw = input.value.trim();
-  if (!raw || !input.checkValidity()) { showError(t("validationSummary")); input.focus(); return; }
+  if (!raw || !input.checkValidity()) { showError(validityMessage(input)); input.focus(); return; }
   state.draftAnswer = raw;
   withBusy(async () => {
     try {

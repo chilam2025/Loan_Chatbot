@@ -259,3 +259,5 @@ button:focus-visible, .language-picker select:focus-visible, a:focus-visible, .m
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation: none !important; transition: none !important; scroll-behavior: auto !important; }
 }
+
+.decision-amount { margin: 8px 0 0; font-size: 17px; font-weight: 600; line-height: 1.45; color: var(--ink); }

@@ -18,6 +18,9 @@ FACTOR_LABELS = {
     "LTV_missing_or_zero": "Loan size relative to vehicle price",
     "implied_vehicle_value": "Loan size relative to vehicle price",
     "Loan_Amount": "Loan amount",
+    "Vehicle_Price": "Loan size relative to vehicle price",
+    "pin3": "Location",
+    "answered_count": "Questions answered",
     "Pincode": "Location",
     "Final_Tier": "Location",
     "pin2": "Location",
@@ -53,6 +56,10 @@ def _clean(bundle, records):
 
     features = bundle["metadata"]["feature_columns"]
     missing = sorted(set(features) - set(frame.columns))
+    if missing and bundle["metadata"].get("supports_partial_applications"):
+        for column in missing:
+            frame[column] = None
+        missing = []
     if missing:
         raise ValueError(f"Missing required fields: {missing}")
 

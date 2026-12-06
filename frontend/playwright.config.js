@@ -9,6 +9,10 @@ export default defineConfig({
   use: {
     baseURL: "http://127.0.0.1:5173",
     trace: "retain-on-failure",
+    // Messages fade in; axe checks run right after text appears and could measure a
+    // half-faded label as low contrast. The CSS turns animations off for reduced
+    // motion, so emulate it to check the final colours, deterministically.
+    reducedMotion: "reduce",
     channel: "chromium",
     ...devices["Desktop Chrome"],
   },
