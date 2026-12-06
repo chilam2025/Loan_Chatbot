@@ -92,6 +92,9 @@ def create_app(
         try_load_configured_model(),
         configured_application_service.reference_data,
     )
+    # Both services share one planner, so "enough questions" means the same thing
+    # when saving answers and when submitting.
+    configured_application_service.use_planner(app.state.decision_service.planner)
     # Saarthi (customer Q&A) is never used by the lending decision path.
     app.state.customer_assistant = CustomerAssistant()
 

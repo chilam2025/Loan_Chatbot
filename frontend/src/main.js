@@ -358,7 +358,9 @@ function showQuestionnaire(progress) {
   if (progress.question) {
     state.step = "question"; state.question = progress.question; bot(progress.question.prompt);
   } else {
-    state.step = "review"; state.question = null; bot(t("review"));
+    state.step = "review"; state.question = null;
+    // The adaptive backend may stop early once the remaining answers could not change the outcome.
+    bot(progress.finished_early ? t("reviewEarly").replace("{count}", String(progress.answered_questions)) : t("review"));
   }
 }
 

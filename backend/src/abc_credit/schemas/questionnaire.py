@@ -79,6 +79,11 @@ class QuestionnaireResponse(BaseModel):
     application_id: UUID
     status: ApplicationStatus
     answered_questions: int
+    # Upper bound: an adaptive questionnaire may finish before asking all of them.
     total_questions: int
     next_action: str
     question: QuestionResponse | None
+    # The next question depends on earlier answers (partial-answer model loaded).
+    adaptive: bool = False
+    # Enough information was collected before every question was asked.
+    finished_early: bool = False

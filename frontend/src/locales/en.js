@@ -20,6 +20,7 @@ export default {
   loan_amountHelp: "This can’t be more than the vehicle price.", past_loans_activeHelp: "Include any loans you are still repaying.",
   vehicle_typeHelp: "We’ll then show only models of this type.", employment_typeHelp: "Choose the option closest to your main source of income.",
   net_salaryHelp: "Your take-home pay each month. Enter 0 if you have no regular income.",
+  reviewEarly: "That’s all I need — your {count} answers are enough for a decision, so I’ve skipped the remaining questions. Please review your answers before submitting.",
   review: "That’s everything! Please review your answers before submitting.", reviewTitle: "Your application details",
   reviewLocked: "Check your answers below. Submit when you’re ready.",
   savedAnswersNotice: "Your previously saved answers remain with your application.", submit: "Submit application",

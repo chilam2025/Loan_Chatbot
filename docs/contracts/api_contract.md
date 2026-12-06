@@ -66,10 +66,22 @@ Returns non-sensitive application metadata. Unknown IDs return `404`.
 ### `GET /api/v1/applications/{application_id}/next-question`
 
 Returns the next localized question, `answered_questions`,
-`total_questions`, application status, and next action. The next question
-depends on earlier answers (see below). When every question that applies is
-answered, `question` is `null` and the application moves straight to
-`READY_FOR_REVIEW` (next action `review_and_submit`).
+`total_questions`, application status, next action, `adaptive` and
+`finished_early`. The next question depends on earlier answers (see below).
+When questioning is finished, `question` is `null` and the application moves
+straight to `READY_FOR_REVIEW` (next action `review_and_submit`).
+
+With a partial-answer model (`hgb-adaptive-v3`, `catboost-adaptive-v3` or
+`mock-adaptive`), `adaptive` is `true`: the backend's model picks each scored
+question from the answers so far and stops once the remaining answers are
+unlikely to change the decision (`finished_early: true`). Choosing the vehicle
+still asks `vehicle_type` first. The unscored follow-ups (`employment_type`,
+`net_salary`) are asked only with `ABC_SANCTION_FOLLOW_UPS=on`.
+`total_questions` is then an upper bound (7, or 8 with follow-ups). Clients
+must render whatever `question` the server returns and must not assume a fixed
+order. The same application always gets the same next question for the same
+answers. With any other model (`catboost-minimal-v3`) the branching rules
+below apply unchanged and `adaptive` is `false`.
 
 ### `PATCH /api/v1/applications/{application_id}/answers`
 

@@ -135,6 +135,8 @@ def test_completing_questionnaire_is_ready_to_submit_without_identity_checks() -
         "total_questions": 8,
         "next_action": "review_and_submit",
         "question": None,
+        "adaptive": False,
+        "finished_early": False,
     }
     application = api.get(f"/api/v1/applications/{application_id}").json()
     assert application["status"] == "READY_FOR_REVIEW"

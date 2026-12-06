@@ -142,6 +142,62 @@ partition was scored only once with this model, but an earlier candidate's
 score on it was inspected, so the hidden test set is the only fully independent
 check.
 
+## Candidate: catboost-adaptive-v3 (dynamic questions)
+
+**Purpose.** Same target as v2, but able to score an application with some
+questions unanswered, so the chatbot can ask fewer, answer-dependent questions.
+
+**Model.** CatBoost (900 iterations, depth 5, learning rate 0.05, L2 10) on
+the v2 fields plus vehicle price (recovered for training rows as
+`Loan_Amount / (LTV / 100)`); LTV and 2–5 digit pincode prefixes are built
+inside the pipeline, plus a count of answered questions. Trained with
+**answer masking**: every training application appears once complete and
+three more times with 1–5 random questions hidden.
+
+**Decision rule.** Same procedure as v2: the highest cutoff reaching 40%
+DECLINED recall on held-out, profile-grouped training predictions with all
+six answers.
+
+**Dynamic questioning.** See `docs/conversation/conversation_flow.md`. The
+stopping tolerance is the one with the fewest simulated questions whose
+decisions agree with the six-answer decision on ≥ 99% of validation
+applications.
+
+**Results (`hgb-adaptive-v3`, retrained 2 Dec 2026 on all 108,403 labelled
+records, like `catboost-minimal-v3`).** CatBoost was not available in the
+training environment, so the artifact uses the same pipeline with a
+target-encoded scikit-learn `HistGradientBoostingClassifier`
+(`--classifier hgb`): pincode decline rates shrink toward their 5-, 4-, 3- and
+2-digit area rates (vehicle models toward their make), plus how common each
+pincode, area and model is. Cutoff 0.11475 from out-of-fold scores (40%
+DECLINED recall). Report: `reports/modeling/hgb_adaptive_v3_report.md`.
+
+Expected unseen performance, nested 5-fold profile-grouped cross-validation
+(the `catboost-minimal-v3` procedure); 1,000 held-out applicants per fold run
+through the simulated chatbot:
+
+| | Adaptive chatbot | hgb-adaptive-v3, all six answers | catboost-minimal-v3 (eight questions) |
+|---|---|---|---|
+| Scored questions / screens | 3.73 / 3.96 | 6 / 7 | 7 scored / 8 |
+| Same decision as six answers | 99.0% | 100% | — |
+| Accuracy | 86.1% | 86.0% | 87.2% |
+| DECLINED recall | 39.0% (42.3% six answers, same applicants) | 41.9% | 40.8% |
+| DECLINED precision | 18.1% | 16.8% | — |
+
+Development comparisons on the original validation split: hierarchical +
+frequency encoding AP 0.178 (flat 0.174; v2 CatBoost 0.183); answer masking
+costs nothing (0.171 without). Stop tolerance: 3% / 5% / 8% gave 3.89 / 3.68 /
+3.34 questions with 99.7% / 99.3% / 98.2% agreement; 5% is packaged, and
+`ABC_ADAPTIVE_MAX_FLIP_RISK=0.03` trades ~0.2 more questions for decisions
+closer to six answers. Counting the vehicle as two screens in close calls
+(cost weight 0.03) reduced screens from 4.03 to 3.85 with identical decisions.
+Age is always asked (18–60 policy); dropping it would save ~0.65 questions.
+
+**Next step.** On a machine with CatBoost, run the script with
+`--all-data` and the default `--classifier catboost`; it should recover
+catboost-minimal-v3-level accuracy while keeping the dynamic questions. The backend prefers `catboost_adaptive_v3`
+over `hgb_adaptive_v3` automatically when both exist.
+
 ## Superseded candidate: catboost-pincode-prefix-v1
 
 Kept for the record. It was replaced by `catboost-minimal-v2` above, and its

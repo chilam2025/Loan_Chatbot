@@ -269,6 +269,10 @@ def test_decision_audit_records_model_metadata_without_applicant_answers() -> No
         "model_provider",
         "latency_ms",
         "model_inputs",
+        "questions_asked",
+        "questions_skipped",
+        "adaptive_questions",
+        "question_count",
     }
     inputs = event.details["model_inputs"]
     assert set(inputs) == {
