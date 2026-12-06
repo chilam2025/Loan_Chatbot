@@ -168,12 +168,25 @@ function showError(message) {
   messages.append(alert);
   messages.scrollTop = messages.scrollHeight;
 }
+// The backend rejects a loan above the vehicle price; say so, naming the earlier answer
+// when this session still has it (a restored application does not show old answers).
+function answerRuleMessage(error) {
+  if (typeof error?.detail !== "string" || !error.detail.includes("must not exceed vehicle_price")) return null;
+  const earlier = (id) => state.answers.find((answer) => answer.question_id === id)?.display;
+  if (state.question?.question_id === "vehicle_price") {
+    const loan = earlier("loan_amount");
+    return loan ? t("priceBelowLoanAmount").replace("{loan}", loan) : t("priceBelowLoan");
+  }
+  const price = earlier("vehicle_price");
+  return price ? t("loanAbovePriceAmount").replace("{price}", price) : t("loanAbovePrice");
+}
+
 function errorMessage(error) {
   if (error?.status === 0) return t("backendOffline");
   if (error?.status === 503) return t("serviceUnavailable");
   if (error?.status === 409) return t("applicationConflict");
   if (error?.status === 404) return t("applicationNotFound");
-  if (error?.status === 422) return t("validationSummary");
+  if (error?.status === 422) return answerRuleMessage(error) ?? t("validationSummary");
   if (error?.status >= 500) return t("serviceUnavailable");
   if (error?.status == null && typeof error?.detail === "string") return error.detail;
   return t("validationSummary");
@@ -399,7 +412,7 @@ async function handleAnswer(raw) {
   state.draftAnswer = undefined;
   const display = String(displayAnswer(question, raw));
   applicant(display);
-  state.answers.push({ prompt: question.prompt, display });
+  state.answers.push({ question_id: question.question_id, prompt: question.prompt, display });
   showQuestionnaire(progress);
 }
 
