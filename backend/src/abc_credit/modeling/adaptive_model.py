@@ -110,6 +110,10 @@ class PrepareAdaptive(BaseEstimator, TransformerMixin):
         for column in ADAPTIVE_FIELDS:
             if column not in X:
                 X[column] = None
+        # A pincode saved as a number (502110.0, from Excel or a float column)
+        # must match the text the model was trained on (502110).
+        X["Pincode"] = X["Pincode"].astype("string").str.strip().str.replace(
+            r"\.0+$", "", regex=True)
         result = pd.DataFrame(index=X.index)
 
         for column in NUMERIC_FIELDS:
