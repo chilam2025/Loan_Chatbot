@@ -10,14 +10,24 @@ chatbot never collects names, phone numbers, PAN or documents.
 
 ## For evaluators: scoring the hidden test set
 
-The trained model is not stored on GitHub (it is derived from ABC Credit's
-private data). It comes with the submission as `abc_credit_model.zip`.
+The trained model is not in the repository's files (it is derived from ABC
+Credit's private data). It is attached to the `v1.0-submission` release as
+`abc_credit_model.zip`, and is also supplied with the submission.
 
-1. **Get the code and the model.** Clone this repository, then unzip
-   `abc_credit_model.zip` into the `models/` folder at the repository root,
-   so that this file exists:
+1. **Get the code and the model.** Clone this repository at the submitted
+   version, download `abc_credit_model.zip` from the `v1.0-submission`
+   release, and unzip it into the `models/` folder at the repository root:
+
+   ```powershell
+   git clone --branch v1.0-submission https://github.com/chilam2025/Loan_Chatbot.git
+   cd Loan_Chatbot
+   # unzip abc_credit_model.zip into models\
+   ```
+
+   These files must then exist:
    `models/hgb_adaptive_v3/decision_model.joblib`
-   (SHA-256 `684be9323f078f43426d552e361f8a1a7fba7ad308bf9c64466a19e1c443a636`).
+   (SHA-256 `684be9323f078f43426d552e361f8a1a7fba7ad308bf9c64466a19e1c443a636`)
+   and `models/reference/reference_tables.json` (used by the chatbot).
 2. **Install** (Python 3.11–3.13), from the repository root:
 
    ```powershell
@@ -70,6 +80,18 @@ advance from training data only). It accepts some wrongly flagged approvals to
 do that, which costs accuracy. DECLINED recall, precision and average
 precision show whether it separates the two classes. The reasoning is in
 [`reports/final_report.md`](reports/final_report.md) §4.
+
+**Running the chatbot.** With Docker, from the repository root (after step 1):
+
+```powershell
+copy .env.example .env      # macOS/Linux: cp .env.example .env
+docker compose up --build
+```
+
+Then open `http://localhost:8080`. Without Docker, see [Start locally](#start-locally).
+No API key is needed: Saarthi, the customer assistant, falls back to its
+built-in answers when `GEMINI_API_KEY` and `OPENAI_API_KEY` are empty. It never
+takes part in the credit decision.
 
 ## Start locally
 
