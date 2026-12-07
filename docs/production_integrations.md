@@ -14,6 +14,25 @@ bank-account or Aadhaar values and must never change a decision or explanation f
    `ABC_OLLAMA_BASE_URL` and `ABC_OLLAMA_MODEL`.
 4. Confirm `POST /api/v1/assistant/messages` succeeds before exposing the assistant UI.
 
+`qwen3:1.7b` is supported as a low-resource local-development model. A live Windows
+test on 25 November 2026 returned ordinary warmed responses in about 4–9 seconds, but
+the unguarded model gave an incorrect PIN-code explanation and did not reliably follow
+Hindi or verification instructions. The adapter therefore answers security-sensitive
+and regulated FAQs deterministically before invoking Qwen. Use `qwen3:4b` as the
+recommended baseline and run the same evaluation set before deploying it.
+
+For the currently installed 1.7B model, start a local API in PowerShell with:
+
+```powershell
+$env:ABC_ASSISTANT_PROVIDER = "ollama"
+$env:ABC_OLLAMA_MODEL = "qwen3:1.7b"
+$env:ABC_OLLAMA_BASE_URL = "http://localhost:11434"
+uv run --project backend uvicorn abc_credit.api.main:app --app-dir backend/src --reload
+```
+
+When the backend runs in Compose and Ollama runs on Windows, use
+`http://host.docker.internal:11434` instead of `http://localhost:11434`.
+
 The model weights have no per-request fee, but compute, monitoring and hosting are not
 free. For stronger server hardware, evaluate a larger Qwen3 Instruct checkpoint against
 a fixed English/Hindi safety and loan-FAQ test set before changing the model tag.

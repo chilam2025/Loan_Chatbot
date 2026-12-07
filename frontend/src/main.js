@@ -3,6 +3,7 @@ import hi from "./locales/hi.js";
 import {
   answerQuestion,
   askAssistant,
+  checkReadiness,
   confirmOtp,
   getNextQuestion,
   recordIncomeDocument,
@@ -11,6 +12,7 @@ import {
   submitApplication,
   verifyPan,
 } from "./services/applicationApi.js";
+import { ApiError } from "./services/applicationApi.js";
 
 // Steps: welcome → consent → question (repeated, driven by the backend) → mobile → otp
 // → pan → document → review → decided. The backend decides every outcome.
@@ -39,6 +41,9 @@ const state = {
   mobileNumber: null,
   decision: null,
   busy: false,
+  editingAnswer: false,
+  // From /ready: "mock" means OTP and PAN checks are simulated for the demo.
+  verificationProvider: null,
 };
 const $ = (selector) => document.querySelector(selector);
 const messages = $("#messages");
@@ -76,8 +81,14 @@ function updateChrome() {
   $("#language").value = state.language;
   $("#language").disabled = Boolean(state.applicationId);
   $("#language").title = state.applicationId ? t("languageLocked") : "";
+  $("#assistant-launcher-label").textContent = t("assistantOpen");
+  $("#assistant-close").setAttribute("aria-label", t("assistantClose"));
+  $("#assistant-kicker").textContent = t("assistantKicker");
   $("#assistant-title").textContent = t("assistantTitle");
   $("#assistant-description").textContent = t("assistantDescription");
+  $("#assistant-welcome").textContent = t("assistantWelcome");
+  $("#assistant-message").placeholder = t("assistantPlaceholder");
+  $("#assistant-privacy").textContent = t("assistantPrivacy");
   $("#assistant-form button").textContent = t("assistantAsk");
 }
 
@@ -90,6 +101,14 @@ function bot(text) {
 function applicant(text) {
   const item = document.createElement("p"); item.className = "message applicant-message bubble"; item.textContent = text;
   messages.append(item); item.scrollIntoView({ block: "nearest" });
+}
+function assistantBubble(text, role = "ai") {
+  const bubble = document.createElement("p");
+  bubble.className = `assistant-bubble assistant-${role}`;
+  bubble.textContent = text;
+  $("#assistant-response").append(bubble);
+  bubble.scrollIntoView({ block: "nearest" });
+  return bubble;
 }
 function maskMobile(number) { return `••••••${number.slice(-4)}`; }
 function button(label, action, className = "primary-button") {
@@ -110,10 +129,17 @@ function field(labelText, helpText, input, prefix) {
   form.append(input, help, error);
 }
 function showError(message) { const error = $("#answer-error"); if (error) error.textContent = message; else bot(message); }
+// Backend error details are English, so other languages get a localized message by status.
+const STATUS_MESSAGES = new Map([[404, "notFound"], [409, "stateConflict"], [503, "serviceUnavailable"]]);
 function errorMessage(error) {
   if (error?.status === 0) return t("backendOffline");
-  if (typeof error?.detail === "string") return error.detail;
-  return t("validationSummary");
+  if (state.language === "en" && typeof error?.detail === "string") return error.detail;
+  return t(STATUS_MESSAGES.get(error?.status) ?? "validationSummary");
+}
+
+function panVerificationIsMock() {
+  const provider = state.verificationProvider ?? "";
+  return provider === "mock" || provider.includes("pan:mock");
 }
 
 function renderQuestionInput(question) {
@@ -168,7 +194,7 @@ function renderForm() {
       const help = state.challenge.mock_code
         ? `${t("otpTestHelp")} ${state.challenge.mock_code}`
         : t("otpHelp");
-      field(t("otp"), help, input); break;
+      field(state.challenge.delivery === "mock" ? t("otpMock") : t("otp"), help, input); break;
     }
     case "pan": {
       const name = document.createElement("input"); name.type = "text"; name.id = "full-name"; name.name = "full-name"; name.maxLength = 85; name.autocomplete = "name"; name.required = true;
@@ -176,7 +202,7 @@ function renderForm() {
       const dob = document.createElement("input"); dob.type = "date"; dob.id = "date-of-birth"; dob.name = "date-of-birth"; dob.autocomplete = "bday"; dob.required = true;
       const dobLabel = document.createElement("label"); dobLabel.className = "field-label"; dobLabel.htmlFor = "date-of-birth"; dobLabel.textContent = t("dateOfBirth");
       const input = document.createElement("input"); input.type = "password"; input.maxLength = 10; input.autocomplete = "off"; input.style.textTransform = "uppercase";
-      field(t("pan"), t("panHelp"), input);
+      field(t("pan"), panVerificationIsMock() ? t("panHelpMock") : t("panHelp"), input);
       form.insertBefore(nameLabel, form.firstChild); form.insertBefore(name, form.children[1]);
       form.insertBefore(dobLabel, form.children[2]); form.insertBefore(dob, form.children[3]);
       break;
@@ -189,6 +215,13 @@ function renderForm() {
       renderReview(); return;
     default:
       return;
+  }
+  if (
+    (state.step === "question" || state.step === "mobile")
+    && state.answers.length
+    && !state.editingAnswer
+  ) {
+    form.append(button(t("back"), editPreviousAnswer, "text-button"));
   }
   form.append(submitButton(t("continue")));
   $("#answer")?.focus();
@@ -212,6 +245,7 @@ function renderDecision() {
   heading.textContent = t("resultTitle");
   const outcome = document.createElement("p");
   outcome.className = "review-notice decision-result";
+  if (result?.decision) outcome.classList.add(`decision-${result.decision.toLowerCase()}`);
   outcome.textContent = t({
     APPROVED: "approved",
     DECLINED: "declinedDecision",
@@ -277,6 +311,12 @@ async function withBusy(action) {
 function begin() {
   return withBusy(async () => {
     applicant(t("yes"));
+    // Do not collect any answers unless the credit model can actually decide.
+    const readiness = await checkReadiness();
+    state.verificationProvider = readiness.verification_provider ?? null;
+    if (readiness.status !== "ready" || !readiness.model_loaded || !readiness.reference_tables_loaded) {
+      throw new ApiError(503, null);
+    }
     const created = await startApplication(dictionaries[state.language].locale);
     state.applicationId = created.application_id;
     showQuestionnaire(await getNextQuestion(state.applicationId));
@@ -298,15 +338,32 @@ function displayAnswer(question, raw) {
   return raw;
 }
 
+function editPreviousAnswer() {
+  const previous = state.answers.pop();
+  if (!previous) return;
+  state.editingAnswer = true;
+  state.step = "question";
+  state.question = previous.question;
+  state.draftAnswer = previous.raw;
+  state.progress = {
+    ...state.progress,
+    answered: Math.max(0, state.progress.answered - 1),
+  };
+  bot(t("editPrevious"));
+  bot(previous.question.prompt);
+  refresh();
+}
+
 async function handleAnswer(raw) {
   const question = state.question;
   const value = question.answer_type === "integer" ? Number(raw) : raw;
   if (question.answer_type === "integer" && !Number.isInteger(value)) throw new Error(t("wholeNumber"));
   const progress = await answerQuestion(state.applicationId, question.question_id, value);
   state.draftAnswer = undefined;
+  state.editingAnswer = false;
   const display = String(displayAnswer(question, raw));
   applicant(display);
-  state.answers.push({ prompt: question.prompt, display });
+  state.answers.push({ question, raw, prompt: question.prompt, display });
   showQuestionnaire(progress);
 }
 
@@ -317,7 +374,8 @@ async function handleVerification(input, identity = null) {
     if (!/^[6-9]\d{9}$/.test(mobile)) throw new Error(t("mobileError"));
     state.challenge = await requestOtp(state.applicationId, mobile);
     state.mobileNumber = mobile;
-    applicant(maskMobile(mobile)); state.step = "otp"; bot(t("otp"));
+    applicant(maskMobile(mobile)); state.step = "otp";
+    bot(state.challenge.delivery === "mock" ? t("otpMock") : t("otp"));
   } else if (state.step === "otp") {
     const result = await confirmOtp(
       state.applicationId,
@@ -359,7 +417,7 @@ function submit() {
 
 function restart() {
   messages.replaceChildren();
-  Object.assign(state, { step: "welcome", applicationId: null, question: null, progress: { answered: 0, total: 0 }, answers: [], challenge: null, mobileNumber: null, decision: null, draftAnswer: undefined });
+  Object.assign(state, { step: "welcome", applicationId: null, question: null, progress: { answered: 0, total: 0 }, answers: [], challenge: null, mobileNumber: null, decision: null, draftAnswer: undefined, editingAnswer: false });
   bot(t("welcome")); refresh();
 }
 
@@ -388,21 +446,37 @@ form.addEventListener("submit", (event) => {
 assistantForm.addEventListener("submit", async (event) => {
   event.preventDefault();
   const input = $("#assistant-message");
-  const output = $("#assistant-response");
   const button = $("#assistant-form button");
   const message = input.value.trim();
   if (!message) return;
   button.disabled = true;
-  output.textContent = t("assistantWorking");
+  assistantBubble(message, "user");
+  const pending = assistantBubble(t("assistantWorking"));
+  input.value = "";
   try {
     const result = await askAssistant(message, dictionaries[state.language].locale);
-    output.textContent = result.reply;
-    input.value = "";
+    pending.textContent = result.reply;
   } catch (error) {
-    output.textContent = errorMessage(error);
+    pending.textContent = errorMessage(error);
   } finally {
     button.disabled = false;
+    input.focus();
   }
+});
+
+// LoanBee opens as a conversation panel from the floating button.
+const assistantPanel = $("#assistant-panel");
+const assistantLauncher = $("#assistant-launcher");
+function setAssistantOpen(open) {
+  assistantPanel.hidden = !open;
+  assistantLauncher.setAttribute("aria-expanded", String(open));
+  if (open) $("#assistant-message").focus();
+  else assistantLauncher.focus();
+}
+assistantLauncher.addEventListener("click", () => setAssistantOpen(true));
+$("#assistant-close").addEventListener("click", () => setAssistantOpen(false));
+document.addEventListener("keydown", (event) => {
+  if (event.key === "Escape" && !assistantPanel.hidden) setAssistantOpen(false);
 });
 
 $("#language").addEventListener("change", (event) => {

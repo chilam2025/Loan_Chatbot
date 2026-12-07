@@ -146,6 +146,7 @@ class ApplicationService:
         if existing.status not in {
             ApplicationStatus.STARTED,
             ApplicationStatus.COLLECTING_INFORMATION,
+            ApplicationStatus.AWAITING_VERIFICATION,
         }:
             raise ApplicationStateError(
                 f"Answers cannot be changed while application is {existing.status.value}"

@@ -209,7 +209,7 @@ def test_unknown_application_is_checked_before_answer_validation() -> None:
     assert response.status_code == 404
 
 
-def test_answers_cannot_change_after_questionnaire_completion() -> None:
+def test_answers_can_change_after_questionnaire_before_verification_begins() -> None:
     api = client()
     application_id = create_application(api)
     completed = api.patch(
@@ -217,6 +217,29 @@ def test_answers_cannot_change_after_questionnaire_completion() -> None:
         json={"answers": valid_answers()},
     )
     assert completed.status_code == 200
+
+    response = api.patch(
+        f"/api/v1/applications/{application_id}/answers",
+        json={"answers": [{"question_id": "loan_amount", "value": 90_000}]},
+    )
+
+    assert response.status_code == 200
+    assert response.json()["status"] == "AWAITING_VERIFICATION"
+
+
+def test_answers_cannot_change_after_otp_verification_begins() -> None:
+    api = client()
+    application_id = create_application(api)
+    completed = api.patch(
+        f"/api/v1/applications/{application_id}/answers",
+        json={"answers": valid_answers()},
+    )
+    assert completed.status_code == 200
+    otp = api.post(
+        f"/api/v1/applications/{application_id}/verification/otp/request",
+        json={"mobile_number": "9876543210"},
+    )
+    assert otp.status_code == 200
 
     response = api.patch(
         f"/api/v1/applications/{application_id}/answers",

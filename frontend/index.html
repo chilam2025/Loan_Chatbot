@@ -21,23 +21,41 @@
           <h1 id="page-title">A few details to get started</h1>
           <p class="intro-copy" id="intro-copy">Answer a few questions at your own pace. You can review your details before submitting.</p>
         </div>
+        <div class="application-workspace">
+          <div class="application-flow">
         <div class="progress-wrap"><div class="progress-meta"><span id="progress-label">Getting started</span><span id="progress-count">0%</span></div><div class="progress-track" role="progressbar" aria-label="Application progress" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0"><div class="progress-value"></div></div></div>
         <section class="chat-card" aria-label="Loan application conversation">
           <div id="messages" class="messages" aria-live="polite" aria-relevant="additions text"></div>
           <form id="response-form" class="response-form" novalidate></form>
           <div class="chat-footer"><span class="secure-icon" aria-hidden="true">◈</span><span id="privacy-note">Your information is handled securely.</span></div>
         </section>
-        <section class="assistant-card" aria-labelledby="assistant-title">
-          <h2 id="assistant-title">Ask the loan assistant</h2>
-          <p id="assistant-description">Ask about the application process. Do not enter PAN, OTP, phone, Aadhaar or bank details here.</p>
+          <p class="prototype-note" id="prototype-note">Academic prototype. Verification steps shown here are simulations.</p>
+          </div>
+        <button type="button" id="assistant-launcher" class="assistant-launcher" aria-expanded="false" aria-controls="assistant-panel">
+          <span class="assistant-launcher-icon" aria-hidden="true">🐝</span>
+          <span id="assistant-launcher-label">Ask LoanBee</span>
+        </button>
+        <aside id="assistant-panel" class="assistant-card" aria-labelledby="assistant-title" hidden>
+          <div class="assistant-heading">
+            <span class="assistant-avatar" aria-hidden="true">🐝</span>
+            <div>
+              <p class="assistant-kicker" id="assistant-kicker">LOANBEE · LOAN SIDEKICK</p>
+              <h2 id="assistant-title">Welcome! Buzz LoanBee about your loan application.</h2>
+            </div>
+            <button type="button" id="assistant-close" class="assistant-close" aria-label="Close LoanBee">×</button>
+          </div>
+          <p id="assistant-description">Ask about application questions and next steps. Keep personal identifiers in the secure application form.</p>
+          <div id="assistant-response" class="assistant-conversation" aria-live="polite" aria-relevant="additions text">
+            <p id="assistant-welcome" class="assistant-bubble assistant-ai">Buzz buzz! I’m LoanBee. What would you like to know about your vehicle-loan application?</p>
+          </div>
           <form id="assistant-form" class="assistant-form">
-            <label class="sr-only" for="assistant-message">Question for the loan assistant</label>
-            <input id="assistant-message" maxlength="600" autocomplete="off" required />
-            <button type="submit" class="secondary-button">Ask</button>
+            <label class="sr-only" for="assistant-message">Question for LoanBee</label>
+            <input id="assistant-message" maxlength="600" autocomplete="off" placeholder="Ask LoanBee a question…" required />
+            <button type="submit" class="secondary-button">Send</button>
           </form>
-          <p id="assistant-response" class="assistant-response" aria-live="polite"></p>
-        </section>
-        <p class="prototype-note" id="prototype-note">Academic prototype. Verification steps shown here are simulations.</p>
+          <p class="assistant-privacy" id="assistant-privacy">Do not enter PAN, OTP, a full phone number, Aadhaar, bank details or passwords here.</p>
+        </aside>
+        </div>
       </section>
     </main>
   </body>

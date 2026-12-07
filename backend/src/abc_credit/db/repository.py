@@ -104,7 +104,11 @@ class SQLAlchemyApplicationRepository:
             if application.status not in {
                 ApplicationStatus.STARTED.value,
                 ApplicationStatus.COLLECTING_INFORMATION.value,
-            }:
+            } and not (
+                application.status == ApplicationStatus.AWAITING_VERIFICATION.value
+                and application.verification is None
+                and not application.otp_challenges
+            ):
                 raise RepositoryStateConflictError(application.status)
 
             timestamp = datetime.now(UTC)
@@ -156,5 +160,7 @@ class SQLAlchemyApplicationRepository:
             .options(
                 selectinload(ApplicationModel.answers),
                 selectinload(ApplicationModel.audit_events),
+                selectinload(ApplicationModel.verification),
+                selectinload(ApplicationModel.otp_challenges),
             )
         )

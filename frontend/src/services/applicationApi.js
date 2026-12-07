@@ -2,9 +2,16 @@
 // The backend owns question order, validation, verification, and the credit decision;
 // this module only transports requests and never derives an outcome itself.
 
+const configuredApiBase = document.querySelector('meta[name="api-base-url"]')?.content;
+const localApiBase = configuredApiBase?.startsWith("/") && window.location.port === "5173"
+  ? `http://localhost:8000${configuredApiBase}`
+  : configuredApiBase;
 const API_BASE_URL = window.ABC_API_BASE_URL
-  ?? document.querySelector('meta[name="api-base-url"]')?.content
+  ?? localApiBase
   ?? "http://localhost:8000/api/v1";
+
+// Readiness lives at the server root (/ready), beside /api/v1.
+const SERVER_ROOT = API_BASE_URL.replace(/\/api\/v1\/?$/, "");
 
 export class ApiError extends Error {
   constructor(status, detail) {
@@ -27,6 +34,20 @@ async function request(method, path, body) {
   }
   const payload = await response.json().catch(() => null);
   if (!response.ok) throw new ApiError(response.status, payload?.detail ?? null);
+  return payload;
+}
+
+// Reports whether the credit model, vehicle catalogue and assistant are loaded.
+// A 503 still carries the readiness body, so it is returned rather than thrown.
+export async function checkReadiness() {
+  let response;
+  try {
+    response = await fetch(`${SERVER_ROOT}/ready`);
+  } catch {
+    throw new ApiError(0, null);
+  }
+  const payload = await response.json().catch(() => null);
+  if (!payload) throw new ApiError(response.status, null);
   return payload;
 }
 
