@@ -8,7 +8,11 @@ from abc_credit.modeling.minimal_model import (
     MINIMAL_FIELDS,
     build_minimal_pipeline,
 )
-from abc_credit.modeling.predict_batch import run_batch, score_labeled
+from abc_credit.modeling.predict_batch import (
+    read_table,
+    run_batch,
+    score_labeled,
+)
 
 
 @pytest.fixture(scope="module")
@@ -110,3 +114,31 @@ def test_labeled_scoring_matches_a_hand_count(bundle_and_frame):
     assert metrics["rows_scored"] == len(frame)
     assert metrics["confusion_matrix_approved_declined"][1][1] == tp
     assert metrics["accuracy"] == pytest.approx((truth == flagged).mean())
+
+def test_column_names_are_matched_ignoring_case_and_separators(bundle_and_frame):
+    bundle, frame = bundle_and_frame
+    renamed = frame.rename(columns={
+        "PAST_LOANS_ACTIVE": "past loans active",
+        "Model_Description": "MODEL DESCRIPTION",
+        "Loan_Amount": "loan-amount",
+    })
+
+    assert run_batch(bundle, renamed)["Decision"].tolist() == (
+        run_batch(bundle, frame)["Decision"].tolist()
+    )
+
+
+def test_label_spelling_and_case_are_normalised(bundle_and_frame):
+    bundle, frame = bundle_and_frame
+    output = run_batch(bundle, frame)
+    messy = frame["Decision"].map({"APPROVED": " approved", "DECLINED": "Declined "})
+
+    assert score_labeled(messy, output) == score_labeled(frame["Decision"], output)
+
+
+def test_semicolon_separated_files_are_read(tmp_path, bundle_and_frame):
+    _, frame = bundle_and_frame
+    path = tmp_path / "applications.csv"
+    frame.head(3).to_csv(path, sep=";", index=False)
+
+    assert read_table(path).equals(frame.head(3).reset_index(drop=True))

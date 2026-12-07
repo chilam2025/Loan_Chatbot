@@ -233,12 +233,14 @@ only the margin on that loan, so a ratio in this range is plausible.
 **Hidden test set.** Predictions are produced with:
 
 ```powershell
-uv run --project backend python -m abc_credit.modeling.predict_batch --input <test.csv>
+uv run --project backend python -m abc_credit.modeling.predict_batch --input <test.csv> --model models/catboost_minimal_v3/decision_model.joblib
 ```
 
 Output goes to `reports/generated/predictions.csv` (`ID`, `Decision`,
-`probability_declined`, `threshold`, `model_version`). The file can carry every
-original column; the model uses only its ten. If the file includes a
+`probability_declined`, `threshold`, `model_version`). The file can be CSV
+(comma or semicolon) or Excel, and can carry every original column; the model
+uses only its ten, and column names are matched ignoring case and spaces.
+Step-by-step instructions for evaluators are at the top of `README.md`. If the file includes a
 `Decision` column, the same metrics are printed. The test file has not been
 provided yet, so these results are pending.
 

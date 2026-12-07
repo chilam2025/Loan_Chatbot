@@ -124,7 +124,8 @@ time).
 
 ## Batch scoring
 
-`python -m abc_credit.modeling.predict_batch --input file.csv` reads a CSV with
+`python -m abc_credit.modeling.predict_batch --input file.csv` reads a CSV (comma
+or semicolon) or Excel file with
 the dataset's original column names, writes `ID, Decision,
 probability_declined, threshold, model_version`, and prints both-class
 metrics if the file has a labeled `Decision` column.

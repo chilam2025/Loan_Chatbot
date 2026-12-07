@@ -178,9 +178,14 @@ def _simulate_chunk(args):
 def evaluate_policy(policy, X, y, *, seed=0, jobs=1):
     """Simulate the chatbot on ``X``; compare with six-answer decisions on the same rows."""
 
+    import multiprocessing
+
     started = perf_counter()
+    # Workers share the (unpicklable) scorers by forking; where fork does not
+    # exist (Windows) the simulation runs in this process.
+    if jobs > 1 and "fork" not in multiprocessing.get_all_start_methods():
+        jobs = 1
     if jobs > 1:
-        import multiprocessing
         from concurrent.futures import ProcessPoolExecutor
 
         _FORKED.update(policy=policy, X=X)

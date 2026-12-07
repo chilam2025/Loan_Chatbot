@@ -11,6 +11,62 @@ CatBoost model (`catboost-minimal-v3`). The browser only
 collects answers and presents the backend decision; it does not make credit
 decisions. The chatbot never collects names, phone numbers, PAN or documents.
 
+## For evaluators: scoring the hidden test set
+
+The trained model is not stored on GitHub (it is derived from ABC Credit's
+private data). It comes with the submission as `abc_credit_model_v3.zip`.
+
+1. **Get the code and the model.** Clone this repository, then unzip
+   `abc_credit_model_v3.zip` into the `models/` folder at the repository root,
+   so that this file exists:
+   `models/catboost_minimal_v3/decision_model.joblib`
+   (SHA-256 `171cf71783b4f08d41f8dbb13573f9e197c38522e4a7cfd4bd98c1a873b72dee`).
+2. **Install** (Python 3.11–3.13), from the repository root:
+
+   ```powershell
+   python -m venv .venv
+   .venv\Scripts\activate          # macOS/Linux: source .venv/bin/activate
+   pip install -e backend
+   ```
+
+3. **Score the test file.** Use a CSV (comma or semicolon) or an Excel file
+   (Excel needs `pip install openpyxl`) with the dataset's original columns.
+   Extra columns are ignored, and column names are matched ignoring case and
+   spaces.
+
+   ```powershell
+   python -m abc_credit.modeling.predict_batch --input hidden_test.csv --model models/catboost_minimal_v3/decision_model.joblib --output predictions.csv
+   ```
+
+   `predictions.csv` has one row per application, in input order: `ID`,
+   `Decision`, `probability_declined`, `threshold` and `model_version`. If the
+   file has a `Decision` column (APPROVED / DECLINED, any case), accuracy,
+   precision, recall and F1 for both classes, average precision, ROC AUC and
+   the confusion matrix are printed.
+
+**Expected results.** These are estimates for unseen applicants from the same
+population, from nested 5-fold cross-validation. In every fold the model and
+its cutoff were chosen without seeing that fold's applicants.
+
+| Measure | Expected | Range over folds |
+|---|---:|---:|
+| Accuracy | 87.2% | 86.7–88.2% |
+| DECLINED recall (declines caught) | 40.8% | 37.1–43.3% |
+| DECLINED precision | 18.1% | 17.0–18.7% |
+| APPROVED precision / recall | 96.5% / 89.7% | |
+| Average precision / ROC AUC | 0.183 / 0.783 | 0.171–0.195 / 0.774–0.797 |
+
+The submitted model was trained on all 108,403 labelled records, while each
+fold's model saw 80% of them. So these figures are slightly conservative.
+
+**How to read accuracy.** Only about 5% of applications were declined, so a
+rule that approves everyone scores about 95% accuracy but catches no bad loans.
+The model is tuned to catch about 40% of declines (cutoff 0.1127, chosen in
+advance from training data only). It accepts some wrongly flagged approvals to
+do that, which costs accuracy. DECLINED recall, precision and average
+precision show whether it separates the two classes. The reasoning is in
+[`reports/final_report.md`](reports/final_report.md) §4.
+
 ## Start locally
 
 For a quick API-only run, install the backend and start it from the repository
