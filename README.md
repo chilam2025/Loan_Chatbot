@@ -102,6 +102,24 @@ The exploratory data-quality findings are in
 [`reports/phase_a_findings.md`](reports/phase_a_findings.md). The modelling
 pipeline and API contracts are documented under `docs/`.
 
+## Comparing the models (charts)
+
+One command retrains every candidate on the same profile-grouped folds. The
+candidates are approve-everyone, logistic regression, random forest, extra
+trees, HistGradientBoosting and the deployed CatBoost. It then writes a summary
+table and presentation-ready charts to `reports/generated/model_comparison/`:
+precision-recall and ROC curves, average precision with the range over folds,
+metrics at equal (40%) DECLINED recall, the deployed model's confusion matrix,
+and its cutoff trade-off.
+
+```powershell
+uv run --project backend python -m abc_credit.modeling.compare_all_models
+# quick look on a subset: add --sample 8000
+```
+
+The full run takes about half an hour, and needs the private training file at
+`data/raw/training_data.csv`.
+
 ## Dynamic questions (adaptive model)
 
 `hgb-adaptive-v3` scores partial applications, so the chatbot asks the scored
