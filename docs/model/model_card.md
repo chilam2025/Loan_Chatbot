@@ -1,6 +1,48 @@
-# Model Card: catboost-minimal-v3
+# Model Card: hgb-adaptive-v3
 
-## catboost-minimal-v3 (deployed)
+## hgb-adaptive-v3 (deployed)
+
+**One model for everything.** The chatbot and hidden-test scoring both use
+`hgb-adaptive-v3`. It scores partial applications, so the chatbot stops once
+more answers are unlikely to change the decision (3.7 questions on average
+instead of 8). A test file has every answer and is scored with all six.
+
+**Model.** Target-encoded scikit-learn HistGradientBoosting (pincode shrunk
+toward its 5-, 4-, 3- and 2-digit areas, vehicle model toward its make, plus
+frequency features), trained on all 108,403 labelled records plus three
+copies of each with 1–5 random questions hidden. Details and the development
+history are in the candidate section below.
+
+**Decision rule.** DECLINED if `probability_declined >= 0.11475`, the highest
+cutoff reaching 40% DECLINED recall on out-of-fold scores with all answers.
+
+**Expected performance on unseen data** (nested 5-fold profile-grouped
+cross-validation, all answers; mean, then range over folds):
+
+| Measure | Mean | Range |
+|---|---:|---:|
+| Accuracy | 86.0% | 85.6–86.6% |
+| DECLINED precision | 16.8% | 16.3–17.4% |
+| DECLINED recall | 41.9% | 40.0–45.6% |
+| DECLINED F1 | 0.240 | 0.235–0.250 |
+| APPROVED precision / recall | 96.5% / 88.5% | |
+| Average precision / ROC AUC | 0.172 / 0.776 | 0.168–0.176 / 0.772–0.784 |
+
+In the chatbot (1,000 held-out applicants per fold): 3.73 questions, the same
+decision as with all six answers for 99.0%, accuracy 86.1%.
+
+**Why not the highest-scoring model.** `catboost-minimal-v3` (below) ranks
+declines slightly better (AP 0.181 against 0.170 on the same folds) but needs
+every answer, so the chatbot would ask eight questions. The comparison of all
+candidates is `compare_all_models`.
+
+**Explanations.** Each decision's audit record lists the answers that moved its
+score, measured by withdrawing one answer at a time.
+
+**Reproduce.** `python -m abc_credit.modeling.package_catboost_adaptive_v3
+--all-data --classifier hgb`
+
+## catboost-minimal-v3 (fixed-questionnaire model, not deployed)
 
 **What changed from v2.** Same features, settings and decision rule. v3 is
 trained on **all 108,403 labelled records** (v2 used the 70% training
@@ -23,7 +65,7 @@ training rows only, then the unseen fold was scored.
 | APPROVED precision / recall | 96.5% / 89.7% | | |
 | Average precision / ROC AUC | 0.183 / 0.783 | 0.171 / 0.774 | 0.195 / 0.797 |
 
-Each fold's model trained on 80% of the data; the deployed model trains on all
+Each fold's model trained on 80% of the data; the packaged model trains on all
 of it, so these figures are a conservative estimate for a test set from the
 same population.
 

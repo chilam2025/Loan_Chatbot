@@ -150,7 +150,7 @@ settings with:
 
 - `ABC_MODEL_PATH` (default `models/catboost_minimal_v2/decision_model.joblib`)
 - `ABC_REFERENCE_TABLES_PATH` (default `models/reference/reference_tables.json`)
-- `ABC_EXPECTED_MODEL_VERSION` (optional, e.g. `catboost-minimal-v3`)
+- `ABC_EXPECTED_MODEL_VERSION` (optional, e.g. `hgb-adaptive-v3`)
 - `ABC_HIDDEN_EXPLANATION_FACTORS` (defaults to `Location`)
 
 The artifacts are private local files ignored by Git. If model loading fails,
@@ -166,7 +166,7 @@ Successful response (`200`):
   "decision":"APPROVED",
   "probability_declined":0.0114,
   "threshold":0.11018,
-  "model_version":"catboost-minimal-v3",
+  "model_version":"hgb-adaptive-v3",
   "model_provider":"trained",
   "decided_at":"2026-11-24T08:00:00Z",
   "next_action":"review_sanction_documents",

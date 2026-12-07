@@ -127,22 +127,25 @@ def answer_removal_contributions(bundle, frame):
     """Log-odds change from withdrawing each answered question, per application.
 
     Columns are each question's first field, so ``FACTOR_LABELS`` groups them;
-    the base value is the score with no answers at all.
+    the base value is the score with no answers at all. Every variant is scored
+    in one model call, which keeps the decision fast.
     """
     pipeline = bundle["pipeline"]
     positive = list(pipeline.classes_).index(1)
-    questions = bundle["metadata"]["question_fields"]
+    questions = [[field for field in fields if field in frame.columns]
+                 for fields in bundle["metadata"]["question_fields"].values()]
+    variants = [frame, *(_withdraw(frame, fields) for fields in questions),
+                _withdraw(frame, list(frame.columns))]
+    scores = _log_odds(
+        pipeline.predict_proba(pd.concat(variants, ignore_index=True))[:, positive]
+    ).reshape(len(variants), len(frame))
 
-    def score(rows):
-        return _log_odds(pipeline.predict_proba(rows)[:, positive])
-
-    full = score(frame)
+    full = scores[0]
     contributions = pd.DataFrame(index=frame.index)
-    for fields in questions.values():
-        present = [field for field in fields if field in frame.columns]
-        answered = frame[present].notna().any(axis=1).to_numpy()
-        contributions[fields[0]] = np.where(answered, full - score(_withdraw(frame, present)), 0.0)
-    return contributions, score(_withdraw(frame, list(frame.columns)))
+    for position, fields in enumerate(questions, start=1):
+        answered = frame[fields].notna().any(axis=1).to_numpy()
+        contributions[fields[0]] = np.where(answered, full - scores[position], 0.0)
+    return contributions, scores[-1]
 
 
 def feature_contributions(bundle, records):

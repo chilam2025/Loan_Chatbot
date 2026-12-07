@@ -1,8 +1,11 @@
 # Loan application conversation flow
 
-**Status:** Integrated with the `catboost-minimal-v3` API. The questionnaire
-has eight applicant questions that branch on earlier answers; after them the
-applicant reviews and submits. No identity details (name, phone, PAN,
+**Status:** Integrated with the `hgb-adaptive-v3` API. The backend picks each
+question from the earlier answers and stops once the decision is settled (2 to
+6 questions, 3.7 on average; see "Dynamic question order" below). Without an
+adaptive model, or with `ABC_ADAPTIVE_QUESTIONS=off`, the fixed flow of eight
+branching questions described next is used. After the questions the applicant
+reviews and submits. No identity details (name, phone, PAN,
 documents) are collected.
 
 ## Conversation principles
@@ -134,6 +137,6 @@ the default `models/catboost_minimal_v2/decision_model.joblib` path;
 `ABC_MODEL_PROVIDER=trained` is the default. The model and
 `models/reference/reference_tables.json` are private local artifacts ignored by
 Git. A missing model or catalogue makes decision submissions return `503`.
-`ABC_EXPECTED_MODEL_VERSION=catboost-minimal-v3` can enforce the expected model
+`ABC_EXPECTED_MODEL_VERSION=hgb-adaptive-v3` can enforce the expected model
 version. Location factors are hidden by default through
 `ABC_HIDDEN_EXPLANATION_FACTORS=Location`.
