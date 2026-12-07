@@ -85,3 +85,20 @@ def test_engineered_features_handle_bad_and_missing_values():
     assert out.loc[0, "pin3"] == "560"
     assert out.loc[1, "Pincode"] == out.loc[1, "pin3"] == "__MISSING__"
     assert out.loc[1, "Model_Description"] == "__MISSING__"
+
+
+def test_fairness_table_uses_each_models_cutoff(scored):
+    from abc_credit.modeling.compare_all_models import fairness_by_group
+
+    y, scores, folds = scored
+    summary, _ = summarise(y, scores, folds, {})
+    gender = np.where(np.arange(len(y)) % 3 == 0, "Female", "Male")
+
+    table = fairness_by_group(y, scores, summary, gender).set_index(["model", "group"])
+
+    assert table.loc[(BASELINE, "Female"), "share_flagged"] == 0
+    cutoff = summary.set_index("model").loc[DEPLOYED, "cutoff"]
+    women = gender == "Female"
+    assert table.loc[(DEPLOYED, "Female"), "share_flagged"] == pytest.approx(
+        (scores[DEPLOYED][women] >= cutoff).mean())
+    assert table.loc[(DEPLOYED, "Male"), "applications"] == int((~women).sum())

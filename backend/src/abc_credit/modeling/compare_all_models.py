@@ -12,7 +12,15 @@ Models compared:
 - Random forest
 - Extra trees
 - HistGradientBoosting with target-encoded pincode and vehicle fields
-- CatBoost, the deployed ``catboost-minimal-v3`` configuration
+- CatBoost, the ``catboost-minimal-v3`` configuration
+- Autoencoder, anomaly score: rebuilds approved applications; a bad rebuild
+  means "unlike past approvals" (``autoencoder.AutoencoderAnomaly``)
+- Autoencoder features + boosting: compressed autoencoder features added to a
+  gradient-boosting classifier (``autoencoder.AutoencoderFeatures``)
+- The deployed model, ``hgb-adaptive-v3``: target-encoded HistGradientBoosting
+  trained with three masked copies of every application, so it can decide
+  from a partial application and the chatbot can stop early. Its recipe is
+  ``package_catboost_adaptive_v3 --classifier hgb``.
 
 Every model is ranked by average precision on its held-out scores, which needs
 no cutoff. To compare decisions fairly, each model then gets its own cutoff
@@ -26,14 +34,21 @@ Writes to ``reports/generated/model_comparison/``:
 
 - ``summary.csv`` and ``summary.md``: one row per model
 - ``fold_scores.csv``: average precision and ROC AUC per fold
+- ``operating_points.csv``: each model's cutoff, precision and accuracy at
+  30%, 40%, 50% and 60% DECLINED recall
+- ``out_of_fold_scores.npz``: every model's held-out scores, for further charts
+- ``fairness_by_gender.csv``: share flagged and DECLINED recall for women and
+  men, at each model's cutoff (gender is never a model input)
 - ``pr_curves.png``: precision-recall curves (the main chart)
 - ``roc_curves.png``: ROC curves
 - ``average_precision.png``: average precision with the range over folds
 - ``metrics_at_equal_recall.png``: accuracy, precision and F1 at 40% recall
-- ``confusion_matrix.png``: the best model's confusion matrix at its cutoff
+- ``confusion_matrix.png``: the deployed model's confusion matrix at its cutoff
 - ``cutoff_tradeoff.png``: how precision, recall and accuracy move with the
-  best model's cutoff
+  deployed model's cutoff
 
+``--reuse`` keeps the held-out scores already saved in the output folder and
+trains only models that are missing, so a new candidate can be added cheaply.
 ``--sample N`` runs on a random subset for a quick look (the figures are then
 not the reported ones).
 """
@@ -50,6 +65,7 @@ matplotlib.use("Agg")
 import matplotlib.pyplot as plt
 import numpy as np
 import pandas as pd
+from sklearn.base import BaseEstimator, ClassifierMixin
 from sklearn.compose import ColumnTransformer
 from sklearn.dummy import DummyClassifier
 from sklearn.ensemble import ExtraTreesClassifier, RandomForestClassifier
@@ -70,6 +86,7 @@ from sklearn.preprocessing import (
     TargetEncoder,
 )
 
+from abc_credit.modeling.autoencoder import AutoencoderAnomaly, AutoencoderFeatures
 from abc_credit.modeling.branching_model import (
     build_branching_pipeline,
     model_fields,
@@ -82,10 +99,12 @@ OUTPUT = Path("reports/generated/model_comparison")
 TARGET_RECALL = 0.40
 FOLDS = 5
 SEED = 42
-DESIGN = "six_questions"  # the deployed catboost-minimal-v3 design
+DESIGN = "six_questions"  # the catboost-minimal-v3 design
 MISSING = "__MISSING__"
 BASELINE = "Approve everyone"
-DEPLOYED = "CatBoost (deployed)"
+DEPLOYED = "Adaptive HGB (deployed)"
+CATBOOST = "CatBoost (minimal v3)"
+MASKED_COPIES = 3  # as in the packaged hgb-adaptive-v3
 
 NUMERIC = ["Age", "Loan_Amount", "LTV", "Vehicle_Price"]
 LOW_CARDINALITY = ["Final_Tier", "PAST_LOANS_ACTIVE", "Make_Code", "Model_Variant", "Product_Code"]
@@ -93,11 +112,14 @@ HIGH_CARDINALITY = ["Pincode", "pin5", "pin4", "pin3", "pin2", "Model_Descriptio
 
 # Fixed categorical order (validated palette, light mode); the baseline is gray.
 COLOURS = {
-    "CatBoost (deployed)": "#257de0",
+    "Adaptive HGB (deployed)": "#257de0",
+    "CatBoost (minimal v3)": "#008a17",
     "HistGradientBoosting": "#f47230",
     "Random forest": "#00b894",
     "Extra trees": "#f2a600",
     "Logistic regression": "#6a4ce2",
+    "Autoencoder features + boosting": "#ec4647",
+    "Autoencoder (anomaly score)": "#ee7fac",
     "Approve everyone": "#8c8c8c",
 }
 INK = "#191919"
@@ -145,6 +167,28 @@ def encoded_pipeline(classifier, scale):
     ])
 
 
+class AdaptiveDeployed(BaseEstimator, ClassifierMixin):
+    """The deployed hgb-adaptive-v3 recipe, fitted on raw contract fields."""
+
+    def fit(self, X, y):
+        from abc_credit.modeling.adaptive_model import training_frame
+        from abc_credit.modeling.package_catboost_adaptive_v3 import (
+            classifier_factory_for,
+            fit_adaptive,
+        )
+
+        self.model_ = fit_adaptive(training_frame(X), pd.Series(np.asarray(y)),
+                                   copies=MASKED_COPIES,
+                                   classifier_factory=classifier_factory_for("hgb"))
+        self.classes_ = np.array([0, 1])
+        return self
+
+    def predict_proba(self, X):
+        from abc_credit.modeling.adaptive_model import training_frame
+
+        return self.model_.predict_proba(training_frame(X))
+
+
 def candidates(threads):
     """Name -> (builder, input columns). Builders return a fresh unfitted model."""
 
@@ -173,9 +217,13 @@ def candidates(threads):
                                                 random_state=SEED)),
             ]),
             contract),
-        "CatBoost (deployed)": (
+        CATBOOST: (
             lambda: build_branching_pipeline(DESIGN, thread_count=threads),
             model_fields(DESIGN)),
+        "Autoencoder (anomaly score)": (lambda: AutoencoderAnomaly(random_state=SEED), contract),
+        "Autoencoder features + boosting": (
+            lambda: AutoencoderFeatures(random_state=SEED), contract),
+        DEPLOYED: (AdaptiveDeployed, contract),
     }
 
 
@@ -242,6 +290,43 @@ def summarise(y, scores_by_model, fold_of_row, seconds_by_model):
         })
     summary = pd.DataFrame(rows).sort_values("average_precision", ascending=False)
     return summary.reset_index(drop=True), pd.DataFrame(folds)
+
+
+def operating_points(y, scores_by_model, targets=(0.30, 0.40, 0.50, 0.60)):
+    """Cutoff, share flagged, precision and accuracy at several recall levels."""
+
+    rows = []
+    for name, scores in scores_by_model.items():
+        if name == BASELINE:
+            continue
+        for target in targets:
+            metrics = decision_metrics(y, scores, cutoff_for_recall(y, scores, target))
+            rows.append({"model": name, "target_recall": target,
+                         **{k: v for k, v in metrics.items() if k != "confusion_matrix"}})
+    return pd.DataFrame(rows)
+
+
+def fairness_by_group(y, scores_by_model, summary, group):
+    """Share flagged and DECLINED recall per group, at each model's own cutoff."""
+
+    y = np.asarray(y)
+    group = pd.Series(np.asarray(group, dtype=object)).fillna("Unknown").to_numpy()
+    cutoffs = summary.set_index("model")["cutoff"]
+    rows = []
+    for name, scores in scores_by_model.items():
+        flagged = scores >= cutoffs[name]
+        for value in sorted(set(group)):
+            members = group == value
+            declines = members & (y == 1)
+            rows.append({
+                "model": name,
+                "group": value,
+                "applications": int(members.sum()),
+                "historical_decline_rate": float(y[members].mean()),
+                "share_flagged": float(flagged[members].mean()),
+                "declined_recall": float(flagged[declines].mean()) if declines.any() else 0.0,
+            })
+    return pd.DataFrame(rows)
 
 
 # --------------------------------------------------------------------------- charts
@@ -471,6 +556,8 @@ def main(argv=None):
     parser.add_argument("--output", type=Path, default=OUTPUT)
     parser.add_argument("--sample", type=int, default=0, help="rows to use (0 = all)")
     parser.add_argument("--threads", type=int, default=4)
+    parser.add_argument("--reuse", action="store_true",
+                        help="reuse saved held-out scores; train only missing models")
     parser.add_argument("--models", default="",
                         help="comma-separated subset of model names (default: all)")
     args = parser.parse_args(argv)
@@ -491,7 +578,21 @@ def main(argv=None):
         models = {name: spec for name, spec in models.items() if name in wanted}
 
     scores_by_model, seconds = {}, {}
+    saved = args.output / "out_of_fold_scores.npz"
+    if args.reuse and saved.exists():
+        stored = np.load(saved)
+        if np.array_equal(stored["fold"], fold_of_row) and np.array_equal(stored["y"], y):
+            previous = pd.read_csv(args.output / "summary.csv").set_index("model")
+            for name in models:
+                if name in stored.files:
+                    scores_by_model[name] = stored[name]
+                    seconds[name] = float(previous["training_seconds_per_fold"].get(name, 0.0))
+                    print(f"{name}: reusing saved scores", flush=True)
+        else:
+            print("Saved scores use different folds; retraining everything.", flush=True)
     for name, (build, columns) in models.items():
+        if name in scores_by_model:
+            continue
         scores = np.empty(len(y))
         started = perf_counter()
         for fold, (fit, held) in enumerate(splits, 1):
@@ -508,6 +609,13 @@ def main(argv=None):
     summary.to_csv(args.output / "summary.csv", index=False)
     folds.to_csv(args.output / "fold_scores.csv", index=False)
     write_markdown(summary, args.output, len(y), int(y.sum()))
+    operating_points(y, scores_by_model).to_csv(args.output / "operating_points.csv", index=False)
+    np.savez_compressed(args.output / "out_of_fold_scores.npz", y=np.asarray(y),
+                        fold=fold_of_row, **{name: v for name, v in scores_by_model.items()})
+    if "Gender" in X.columns:
+        fairness = fairness_by_group(y, scores_by_model, summary, X["Gender"])
+        fairness.to_csv(args.output / "fairness_by_gender.csv", index=False)
+        print(fairness.round(4).to_string(index=False))
     make_charts(y, scores_by_model, summary, args.output)
 
     print()

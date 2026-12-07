@@ -63,6 +63,16 @@ DERIVED_NUMERIC = ["LTV", "answered_count"]
 MODEL_CATEGORICAL = CATEGORICAL_FIELDS + PREFIX_COLUMNS
 
 
+def recover_vehicle_price(raw: pd.DataFrame) -> pd.Series:
+    """Vehicle price from the dataset's loan amount and LTV (price = loan / LTV%)."""
+
+    loan = pd.to_numeric(raw["Loan_Amount"], errors="coerce").astype(float)
+    ltv = pd.to_numeric(raw["LTV"], errors="coerce").astype(float)
+    # Zero, missing or >100 LTV cannot recover a price; leave it unknown.
+    valid_ltv = ltv.where(ltv.between(0, 100, inclusive="right"))
+    return (loan / (valid_ltv / 100)).round(0)
+
+
 def training_frame(raw: pd.DataFrame) -> pd.DataFrame:
     """Turn rows of the training CSV into the adaptive model's input fields."""
 
@@ -70,12 +80,7 @@ def training_frame(raw: pd.DataFrame) -> pd.DataFrame:
     for column in ADAPTIVE_FIELDS:
         if column != "Vehicle_Price":
             frame[column] = raw[column]
-
-    loan = pd.to_numeric(raw["Loan_Amount"], errors="coerce").astype(float)
-    ltv = pd.to_numeric(raw["LTV"], errors="coerce").astype(float)
-    # Zero, missing or >100 LTV cannot recover a price; leave it unknown.
-    valid_ltv = ltv.where(ltv.between(0, 100, inclusive="right"))
-    frame["Vehicle_Price"] = (loan / (valid_ltv / 100)).round(0)
+    frame["Vehicle_Price"] = recover_vehicle_price(raw)
     return frame[ADAPTIVE_FIELDS]
 
 

@@ -1,4 +1,9 @@
-"""Per-application explanations from CatBoost SHAP contributions.
+"""Per-application explanations: CatBoost SHAP, or answer removal.
+
+CatBoost models use SHAP contributions. Models that score partial applications
+(the adaptive questionnaire's model) use answer removal instead: a question's
+contribution is how much the log-odds of DECLINED change when that one answer
+is withdrawn, which matches how the chatbot itself reasons about questions.
 
 The decision always comes from the model score and the locked cutoff. These
 explanations describe how each group of inputs moved the score for one
@@ -102,6 +107,44 @@ def catboost_contributions(pipeline, frame):
     return pd.DataFrame(values[:, :-1], columns=names), values[:, -1]
 
 
+def _log_odds(probability):
+    probability = np.clip(np.asarray(probability, dtype=float), 1e-9, 1 - 1e-9)
+    return np.log(probability / (1 - probability))
+
+
+def _withdraw(frame, columns):
+    """Copy of ``frame`` with ``columns`` unanswered (NaN for numbers, NA for text)."""
+    result = frame.copy()
+    for column in columns:
+        if pd.api.types.is_numeric_dtype(result[column]):
+            result[column] = np.nan
+        else:
+            result[column] = pd.Series(pd.NA, index=result.index, dtype=result[column].dtype)
+    return result
+
+
+def answer_removal_contributions(bundle, frame):
+    """Log-odds change from withdrawing each answered question, per application.
+
+    Columns are each question's first field, so ``FACTOR_LABELS`` groups them;
+    the base value is the score with no answers at all.
+    """
+    pipeline = bundle["pipeline"]
+    positive = list(pipeline.classes_).index(1)
+    questions = bundle["metadata"]["question_fields"]
+
+    def score(rows):
+        return _log_odds(pipeline.predict_proba(rows)[:, positive])
+
+    full = score(frame)
+    contributions = pd.DataFrame(index=frame.index)
+    for fields in questions.values():
+        present = [field for field in fields if field in frame.columns]
+        answered = frame[present].notna().any(axis=1).to_numpy()
+        contributions[fields[0]] = np.where(answered, full - score(_withdraw(frame, present)), 0.0)
+    return contributions, score(_withdraw(frame, list(frame.columns)))
+
+
 def feature_contributions(bundle, records):
     """Return (log-odds contributions per model feature, base value).
 
@@ -114,6 +157,10 @@ def feature_contributions(bundle, records):
 
     if hasattr(pipeline, "contributions"):
         return pipeline.contributions(frame)
+
+    is_catboost = hasattr(pipeline[-1], "get_feature_importance")
+    if not is_catboost and bundle["metadata"].get("question_fields"):
+        return answer_removal_contributions(bundle, frame)
 
     return catboost_contributions(pipeline, frame)
 

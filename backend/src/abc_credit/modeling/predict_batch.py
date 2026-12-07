@@ -24,6 +24,7 @@ from sklearn.metrics import (
 )
 
 from abc_credit.integrations.model import REPOSITORY_ROOT, default_model_path
+from abc_credit.modeling.adaptive_model import recover_vehicle_price
 from abc_credit.modeling.inference import load_model, predict_applications
 
 DEFAULT_OUTPUT = REPOSITORY_ROOT / "reports" / "generated" / "predictions.csv"
@@ -68,7 +69,12 @@ def align_columns(frame, wanted):
 def run_batch(bundle, frame):
     """Return one prediction row per input row, in the same order."""
     features = bundle["metadata"]["feature_columns"]
-    frame = align_columns(frame, [*features, "ID", "Decision"])
+    frame = align_columns(frame, [*features, "LTV", "ID", "Decision"])
+    # The dataset records LTV, not the vehicle price the adaptive model asks
+    # for; recover it exactly as in training.
+    if ("Vehicle_Price" in features and "Vehicle_Price" not in frame.columns
+            and {"Loan_Amount", "LTV"} <= set(frame.columns)):
+        frame = frame.assign(Vehicle_Price=recover_vehicle_price(frame))
     missing = [column for column in features if column not in frame.columns]
     if missing:
         raise ValueError(f"Input is missing required columns: {missing}")

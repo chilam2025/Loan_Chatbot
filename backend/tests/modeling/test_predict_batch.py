@@ -142,3 +142,35 @@ def test_semicolon_separated_files_are_read(tmp_path, bundle_and_frame):
     frame.head(3).to_csv(path, sep=";", index=False)
 
     assert read_table(path).equals(frame.head(3).reset_index(drop=True))
+
+
+class _RecordingPipeline:
+    """Stands in for the adaptive model: records the inputs it is given."""
+
+    classes_ = np.array([0, 1])
+
+    def predict_proba(self, frame):
+        self.seen = frame.copy()
+        return np.column_stack([np.full(len(frame), 0.9), np.full(len(frame), 0.1)])
+
+
+def test_vehicle_price_is_recovered_for_the_adaptive_model(bundle_and_frame):
+    _, frame = bundle_and_frame
+    pipeline = _RecordingPipeline()
+    adaptive = {
+        "pipeline": pipeline,
+        "metadata": {
+            "model_version": "hgb-adaptive-v3",
+            "feature_columns": [c for c in MINIMAL_FIELDS if c != "LTV"] + ["Vehicle_Price"],
+            "threshold": 0.5,
+            "supports_partial_applications": True,
+        },
+    }
+    rows = frame.head(3).assign(Loan_Amount=["80000", "50000", "60000"],
+                                LTV=["80", "0", "120"])
+
+    run_batch(adaptive, rows)
+
+    # price = loan / (LTV / 100); zero or >100 LTV cannot give a price.
+    assert pipeline.seen["Vehicle_Price"].iloc[0] == pytest.approx(100_000)
+    assert pipeline.seen["Vehicle_Price"].iloc[1:].isna().all()

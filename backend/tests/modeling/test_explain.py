@@ -114,3 +114,40 @@ def test_invalid_input_is_rejected(synthetic_bundle):
 
     with pytest.raises(ValueError, match="numeric value"):
         explain_application(bundle, record)
+
+class _PartialModel:
+    """Scores from answers alone: an active loan raises the decline odds."""
+
+    classes_ = np.array([0, 1])
+
+    def __getitem__(self, index):  # pipeline-like: the last step is not CatBoost
+        return self
+
+    def predict_proba(self, frame):
+        log_odds = -2.0 + frame["PAST_LOANS_ACTIVE"].eq("PAST_LOANS_ACTIVE").fillna(False) * 1.5
+        p = 1 / (1 + np.exp(-log_odds.to_numpy(dtype=float)))
+        return np.column_stack([1 - p, p])
+
+
+def test_partial_answer_models_are_explained_by_answer_removal():
+    from abc_credit.modeling.explain import explain_application
+
+    bundle = {
+        "pipeline": _PartialModel(),
+        "metadata": {
+            "model_version": "hgb-adaptive-v3",
+            "threshold": 0.5,
+            "supports_partial_applications": True,
+            "feature_columns": ["Age", "Loan_Amount", "PAST_LOANS_ACTIVE"],
+            "question_fields": {"age": ["Age"], "loan_amount": ["Loan_Amount"],
+                                "past_loans_active": ["PAST_LOANS_ACTIVE"]},
+        },
+    }
+
+    result = explain_application(
+        bundle, {"Age": 30, "Loan_Amount": 90_000, "PAST_LOANS_ACTIVE": "PAST_LOANS_ACTIVE"})
+
+    raising = result["factors_raising_decline_score"]
+    assert [item["factor"] for item in raising] == ["Existing active loan"]
+    assert raising[0]["log_odds_contribution"] == pytest.approx(1.5)
+    assert result["factors_lowering_decline_score"] == []
