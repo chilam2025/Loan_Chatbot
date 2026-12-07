@@ -25,10 +25,12 @@ from abc_credit.services.reference_data import (
 ANSWERS = {
     QuestionId.AGE: 30,
     QuestionId.PINCODE: "560002",
+    QuestionId.VEHICLE_TYPE: "MC",
     QuestionId.VEHICLE: "APACHE 200 4V 1CH - R MODE BSVI",
     QuestionId.VEHICLE_PRICE: 120_000,
     QuestionId.LOAN_AMOUNT: 80_000,
     QuestionId.PAST_LOANS_ACTIVE: "NO_PAST_LOANS",
+    QuestionId.EMPLOYMENT_TYPE: "SAL",
 }
 
 
@@ -104,7 +106,7 @@ def test_model_provider_configuration(monkeypatch: pytest.MonkeyPatch, tmp_path)
 
 def test_default_paths_point_to_the_handoff_layout() -> None:
     assert DEFAULT_TRAINED_MODEL_PATH.parts[-3:] == (
-        "models", "catboost_minimal_v2", "decision_model.joblib"
+        "models", "catboost_minimal_v3", "decision_model.joblib"
     )
     assert DEFAULT_REFERENCE_TABLES_PATH.parts[-3:] == (
         "models", "reference", "reference_tables.json"
@@ -123,7 +125,7 @@ def test_real_artifact_scores_and_explains_a_payload() -> None:
     prediction = model.predict(real_payload)
     explanation = model.explain(real_payload)
 
-    assert model.version == "catboost-minimal-v2"
+    assert model.version == "catboost-minimal-v3"
     assert len(reference.vehicles) == 87
     assert 0 <= prediction.probability_declined <= 1
     assert prediction.decision == explanation["decision"]

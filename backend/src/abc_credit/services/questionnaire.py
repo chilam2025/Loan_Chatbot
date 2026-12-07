@@ -1,8 +1,19 @@
-"""Ordered, localized questionnaire for the six-question model contract.
+"""Branching, localized questionnaire.
 
-Order: age, pincode, vehicle, vehicle_price, loan_amount, past_loans_active.
-Vehicle price is asked before the loan amount so the loan can be checked against it;
-LTV is derived by the backend and never asked.
+Order: age, pincode, vehicle_type, vehicle, vehicle_price, loan_amount,
+past_loans_active, then one follow-up chosen by the active-loan answer:
+
+- no active loan  -> employment_type (what the applicant does for a living)
+- an active loan  -> net_salary (monthly take-home income)
+
+The follow-up answers are stored for ABC Credit's sanction stage. They are not
+model inputs: cross-validation showed that neither improves the decision.
+
+The vehicle list is also filtered by the vehicle type chosen just before it.
+A question with ``asked_if`` is asked only when an earlier answer matches; an
+answer to a question that no longer applies is ignored. Vehicle price is asked
+before the loan amount so the loan can be checked against it; LTV is derived by
+the backend and never asked.
 """
 
 from collections.abc import Sequence
@@ -27,6 +38,10 @@ MAXIMUM_AGE = 60
 PAST_LOANS_ACTIVE_VALUE = "PAST_LOANS_ACTIVE"
 NO_PAST_LOANS_VALUE = "NO_PAST_LOANS"
 
+# Monthly income bounds for the follow-up asked of applicants with an active loan.
+MINIMUM_MONTHLY_INCOME = 0
+MAXIMUM_MONTHLY_INCOME = 10_00_000
+
 
 class InvalidAnswerError(ValueError):
     """Raised when an answer does not satisfy its question definition."""
@@ -47,8 +62,11 @@ class QuestionDefinition:
     minimum: int | None = None
     maximum: int | None = None
     pattern: str | None = None
-    # Choices loaded at runtime from the reference tables instead of being fixed here.
+    # Choices loaded at runtime from the reference tables instead of being fixed here,
+    # narrowed to the vehicle type answered earlier.
     choices_from_vehicle_catalogue: bool = False
+    # Ask only when the answer to this earlier question is one of these values.
+    asked_if: tuple[QuestionId, frozenset[str]] | None = None
 
 
 def _choice(value: str, english: str, hindi: str) -> ChoiceDefinition:
@@ -73,10 +91,24 @@ QUESTIONNAIRE = (
         pattern=r"^[1-9][0-9]{5}$",
     ),
     QuestionDefinition(
+        QuestionId.VEHICLE_TYPE,
+        {
+            "en-IN": "What type of vehicle would you like to finance?",
+            "hi-IN": "आप किस प्रकार के वाहन के लिए ऋण लेना चाहते हैं?",
+        },
+        AnswerType.CHOICE,
+        choices=(
+            _choice("MC", "Motorcycle", "मोटरसाइकिल"),
+            _choice("SC", "Scooter", "स्कूटर"),
+            _choice("MO", "Moped", "मोपेड"),
+            _choice("EB", "Electric two-wheeler", "इलेक्ट्रिक दोपहिया"),
+        ),
+    ),
+    QuestionDefinition(
         QuestionId.VEHICLE,
         {
-            "en-IN": "Which vehicle would you like to finance?",
-            "hi-IN": "आप किस वाहन के लिए ऋण लेना चाहते हैं?",
+            "en-IN": "Which model would you like to finance?",
+            "hi-IN": "आप किस मॉडल के लिए ऋण लेना चाहते हैं?",
         },
         AnswerType.CHOICE,
         choices_from_vehicle_catalogue=True,
@@ -113,22 +145,135 @@ QUESTIONNAIRE = (
             _choice(NO_PAST_LOANS_VALUE, "No", "नहीं"),
         ),
     ),
+    QuestionDefinition(
+        QuestionId.EMPLOYMENT_TYPE,
+        {
+            "en-IN": "What do you do for a living?",
+            "hi-IN": "आप जीविका के लिए क्या करते हैं?",
+        },
+        AnswerType.CHOICE,
+        # Codes are the dataset's Employment_Type values.
+        choices=(
+            _choice("SAL", "Salaried job", "वेतनभोगी नौकरी"),
+            _choice("SEP", "Self-employed or business", "स्व-रोज़गार या व्यवसाय"),
+            _choice("AGR", "Farming or agriculture", "खेती या कृषि"),
+            _choice("NREGI", "Irregular or daily-wage income", "अनियमित या दिहाड़ी आय"),
+            _choice("NPP", "On probation or temporary job", "परिवीक्षा या अस्थायी नौकरी"),
+            _choice("PEN", "Pensioner", "पेंशनभोगी"),
+            _choice("STU", "Student", "छात्र"),
+            _choice("NONEARNMEM", "Not earning (family-supported)", "कमाई नहीं (परिवार पर निर्भर)"),
+        ),
+        asked_if=(QuestionId.PAST_LOANS_ACTIVE, frozenset({NO_PAST_LOANS_VALUE})),
+    ),
+    QuestionDefinition(
+        QuestionId.NET_SALARY,
+        {
+            "en-IN": "What is your monthly income in Indian rupees, after deductions?",
+            "hi-IN": "कटौती के बाद भारतीय रुपये में आपकी मासिक आय कितनी है?",
+        },
+        AnswerType.INTEGER,
+        minimum=MINIMUM_MONTHLY_INCOME,
+        maximum=MAXIMUM_MONTHLY_INCOME,
+        asked_if=(QuestionId.PAST_LOANS_ACTIVE, frozenset({PAST_LOANS_ACTIVE_VALUE})),
+    ),
 )
 
 QUESTION_BY_ID = {question.question_id: question for question in QUESTIONNAIRE}
 QUESTION_IDS = frozenset(QUESTION_BY_ID)
 
 
+def applies(definition: QuestionDefinition, answers: dict[QuestionId, AnswerValue]) -> bool | None:
+    """True if the question is asked, False if not, None while its trigger is unanswered."""
+
+    if definition.asked_if is None:
+        return True
+    trigger, values = definition.asked_if
+    if trigger not in answers:
+        return None
+    return answers[trigger] in values
+
+
+def relevant_answers(answers: dict[QuestionId, AnswerValue]) -> dict[QuestionId, AnswerValue]:
+    """Drop answers to questions that the other answers say were not asked."""
+
+    return {
+        question_id: value
+        for question_id, value in answers.items()
+        if applies(QUESTION_BY_ID[question_id], answers) is True
+    }
+
+
+def required_question_ids(answers: dict[QuestionId, AnswerValue]) -> frozenset[QuestionId]:
+    """Questions that must be answered, given the answers so far."""
+
+    return frozenset(
+        question.question_id for question in QUESTIONNAIRE if applies(question, answers) is not False
+    )
+
+
+def required_for(answers: dict[QuestionId, AnswerValue]) -> frozenset[QuestionId]:
+    """Required questions for a stored answer set, ignoring answers that no longer apply."""
+
+    return required_question_ids(relevant_answers(answers))
+
+
+def next_question(answers: dict[QuestionId, AnswerValue]) -> QuestionDefinition | None:
+    """The first question that applies and is still unanswered."""
+
+    return next(
+        (
+            question
+            for question in QUESTIONNAIRE
+            if applies(question, answers) is True and question.question_id not in answers
+        ),
+        None,
+    )
+
+
+def total_questions(answers: dict[QuestionId, AnswerValue]) -> int:
+    """Questions this applicant will be asked: each pair of follow-ups counts once."""
+
+    return sum(
+        1
+        for question in QUESTIONNAIRE
+        if applies(question, answers) is True
+        or (applies(question, answers) is None and _first_follow_up(question))
+    )
+
+
+def _first_follow_up(question: QuestionDefinition) -> bool:
+    """While the trigger is unanswered, count only the first follow-up of each trigger."""
+
+    trigger = question.asked_if[0] if question.asked_if else None
+    return next(q for q in QUESTIONNAIRE if q.asked_if and q.asked_if[0] == trigger) is question
+
+
 def _choices(
     definition: QuestionDefinition,
     locale: SupportedLocale,
     reference: ReferenceData | None,
+    answers: dict[QuestionId, AnswerValue] | None = None,
 ) -> list[QuestionChoice]:
     if definition.choices_from_vehicle_catalogue:
         if reference is None:
             raise ReferenceDataUnavailableError("vehicle catalogue is not loaded")
+        vehicle_type = (answers or {}).get(QuestionId.VEHICLE_TYPE)
         # Vehicle names are product names, so the label is the same in every locale.
-        return [QuestionChoice(value=v.value, label=v.label) for v in reference.vehicles]
+        if vehicle_type is not None:
+            return [
+                QuestionChoice(value=v.value, label=v.label)
+                for v in reference.vehicles
+                if v.product_code == vehicle_type
+            ]
+        # No type asked (adaptive flow): one list, grouped under the type names.
+        types = QUESTION_BY_ID[QuestionId.VEHICLE_TYPE].choices
+        order = {choice.value: index for index, choice in enumerate(types)}
+        names = {choice.value: choice.labels[locale] for choice in types}
+        vehicles = sorted(reference.vehicles, key=lambda v: order.get(v.product_code, len(order)))
+        return [
+            QuestionChoice(value=v.value, label=v.label, group=names.get(v.product_code))
+            for v in vehicles
+        ]
     return [
         QuestionChoice(value=choice.value, label=choice.labels[locale])
         for choice in definition.choices
@@ -139,6 +284,7 @@ def localize_question(
     definition: QuestionDefinition,
     locale: SupportedLocale,
     reference: ReferenceData | None = None,
+    answers: dict[QuestionId, AnswerValue] | None = None,
 ) -> QuestionResponse:
     """Convert an internal question definition to localized public metadata."""
 
@@ -147,7 +293,7 @@ def localize_question(
         prompt=definition.prompts[locale],
         answer_type=definition.answer_type,
         required=True,
-        choices=_choices(definition, locale, reference),
+        choices=_choices(definition, locale, reference, answers),
         minimum=definition.minimum,
         maximum=definition.maximum,
         pattern=definition.pattern,
@@ -202,8 +348,22 @@ def calculate_ltv(loan_amount: int, vehicle_price: int) -> float:
     return round(loan_amount / vehicle_price * 100, 2)
 
 
-def validate_answer_set(answers: dict[QuestionId, AnswerValue]) -> None:
-    """Apply rules that span several answers, such as the derived LTV limit."""
+def validate_answer_set(
+    answers: dict[QuestionId, AnswerValue],
+    reference: ReferenceData | None = None,
+) -> None:
+    """Apply rules that span several answers: branching, vehicle type and the LTV limit."""
+
+    for question_id in answers:
+        if applies(QUESTION_BY_ID[question_id], answers) is not True:
+            raise InvalidAnswerError(f"{question_id.value} does not apply to the earlier answers")
+
+    vehicle_type = answers.get(QuestionId.VEHICLE_TYPE)
+    vehicle = answers.get(QuestionId.VEHICLE)
+    if reference is not None and isinstance(vehicle, str) and vehicle_type is not None:
+        details = reference.tables["vehicle_catalogue"].get(vehicle)
+        if details is not None and details["Product_Code"] != vehicle_type:
+            raise InvalidAnswerError("vehicle must match the chosen vehicle_type")
 
     loan_amount = answers.get(QuestionId.LOAN_AMOUNT)
     vehicle_price = answers.get(QuestionId.VEHICLE_PRICE)
@@ -219,6 +379,7 @@ def validate_answer_set(answers: dict[QuestionId, AnswerValue]) -> None:
 def model_answers(answers: dict[QuestionId, AnswerValue]) -> dict[str, object]:
     """Convert stored answers to the shape ``build_minimal_payload`` expects."""
 
+    answers = relevant_answers(answers)
     past_loans = answers.get(QuestionId.PAST_LOANS_ACTIVE)
     return {
         "age": answers.get(QuestionId.AGE),

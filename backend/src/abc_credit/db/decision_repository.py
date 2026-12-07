@@ -1,5 +1,6 @@
 """Transactional persistence for submission and model-decision recording."""
 
+from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from typing import Any
@@ -38,6 +39,8 @@ class DecisionRecord:
     decided_at: datetime
     next_action: str
     explanation: dict[str, Any] | None = None
+    approved_loan_limit: int | None = None
+    approved_loan_basis: str | None = None
 
 
 class SQLAlchemyDecisionRepository:
@@ -50,7 +53,8 @@ class SQLAlchemyDecisionRepository:
         self,
         application_id: UUID,
         *,
-        required_questions: frozenset[QuestionId],
+        required_questions: frozenset[QuestionId]
+        | Callable[[dict[QuestionId, AnswerValue]], frozenset[QuestionId]],
     ) -> dict[QuestionId, AnswerValue]:
         """Atomically move READY_FOR_REVIEW to SUBMITTED and return the stored answers.
 
@@ -85,7 +89,9 @@ class SQLAlchemyDecisionRepository:
             answers = known_answers(
                 [(answer.question_id, answer.value) for answer in application.answers]
             )
-            missing = required_questions - answers.keys()
+            # A branching questionnaire decides what is required from the answers themselves.
+            required = required_questions(answers) if callable(required_questions) else required_questions
+            missing = required - answers.keys()
             if missing:
                 raise IncompleteAnswersError(sorted(question.value for question in missing))
             self._audit(session, application_id, "APPLICATION_SUBMITTED", timestamp)
@@ -103,6 +109,8 @@ class SQLAlchemyDecisionRepository:
         latency_ms: float,
         explanation: dict[str, Any] | None = None,
         audit_details: dict[str, Any] | None = None,
+        approved_loan_limit: int | None = None,
+        approved_loan_basis: str | None = None,
     ) -> DecisionRecord:
         """Store the decision; ``audit_details`` carries masked model inputs for the log."""
 
@@ -119,6 +127,8 @@ class SQLAlchemyDecisionRepository:
                 latency_ms=latency_ms,
                 decided_at=timestamp,
                 explanation=explanation,
+                approved_loan_limit=approved_loan_limit,
+                approved_loan_basis=approved_loan_basis,
             )
             application.status = decision.value
             application.next_action = _next_action(decision)
@@ -135,6 +145,8 @@ class SQLAlchemyDecisionRepository:
                     "model_version": model_version,
                     "model_provider": model_provider,
                     "latency_ms": latency_ms,
+                    "approved_loan_limit": approved_loan_limit,
+                    "approved_loan_basis": approved_loan_basis,
                     **(audit_details or {}),
                 },
             )
@@ -187,6 +199,8 @@ class SQLAlchemyDecisionRepository:
                 decided_at=_ensure_utc(stored.decided_at),
                 next_action=application.next_action,
                 explanation=stored.explanation,
+                approved_loan_limit=stored.approved_loan_limit,
+                approved_loan_basis=stored.approved_loan_basis,
             )
 
     @staticmethod

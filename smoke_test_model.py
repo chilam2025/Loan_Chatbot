@@ -4,7 +4,7 @@ from abc_credit.modeling.reference_tables import (
     load_reference_tables,
 )
 
-bundle = load_model("models/catboost_minimal_v2/decision_model.joblib")
+bundle = load_model("models/catboost_minimal_v3/decision_model.joblib")
 tables = load_reference_tables("models/reference")
 vehicle = sorted(tables["vehicle_catalogue"])[0]
 

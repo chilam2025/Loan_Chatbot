@@ -17,12 +17,13 @@ from abc_credit.db.session import (
 )
 from abc_credit.schemas.applications import ApplicationStatus, SupportedLocale
 from abc_credit.schemas.questionnaire import AnswerInput, AnswerValue, QuestionId, QuestionResponse
+from abc_credit.services.adaptive_questioning import SCORED_QUESTIONS, QuestionPlanner
 from abc_credit.services.questionnaire import (
-    QUESTION_IDS,
-    QUESTIONNAIRE,
+    QUESTION_BY_ID,
     InvalidAnswerError,
     known_answers,
     localize_question,
+    relevant_answers,
     validate_answer,
     validate_answer_set,
 )
@@ -58,6 +59,10 @@ class QuestionnaireProgress:
     answered_questions: int
     total_questions: int
     question: QuestionResponse | None
+    # True when the next question is chosen from earlier answers (partial-answer model).
+    adaptive: bool = False
+    # True when the chatbot has enough information before all six questions were asked.
+    finished_early: bool = False
 
 
 class ApplicationService:
@@ -67,7 +72,9 @@ class ApplicationService:
         self,
         repository: SQLAlchemyApplicationRepository | None = None,
         reference_data: ReferenceData | None = None,
+        planner: QuestionPlanner | None = None,
     ) -> None:
+        self._planner = planner or QuestionPlanner()
         self._repository = repository or SQLAlchemyApplicationRepository(
             create_test_session_factory()
         )
@@ -79,6 +86,15 @@ class ApplicationService:
         """Vehicle catalogue and pincode tiers shared with the decision service."""
 
         return self._reference_data
+
+    @property
+    def planner(self) -> QuestionPlanner:
+        return self._planner
+
+    def use_planner(self, planner: QuestionPlanner) -> None:
+        """Switch question planning (done once at startup, after the model loads)."""
+
+        self._planner = planner
 
     @property
     def repository(self) -> SQLAlchemyApplicationRepository:
@@ -112,27 +128,42 @@ class ApplicationService:
             raise ApplicationNotFoundError(str(application_id)) from error
 
     def questionnaire_progress(self, application_id: UUID) -> QuestionnaireProgress:
-        """Return the first unanswered question in the application's locale."""
+        """Return the next question in the application's locale.
+
+        The planner picks it: dynamically from the answers so far when the model
+        scores partial applications, otherwise the first unanswered question.
+        Applications that are already submitted or ready get no question.
+        """
 
         record = self.get(application_id)
-        next_definition = next(
-            (
-                question
-                for question in QUESTIONNAIRE
-                if question.question_id not in record.answers
-            ),
-            None,
+        answers = record.answers
+        if record.status in {
+            ApplicationStatus.STARTED,
+            ApplicationStatus.COLLECTING_INFORMATION,
+        }:
+            step = self._planner.plan(answers, application_id)
+        else:
+            step = None
+        next_definition = (
+            QUESTION_BY_ID[step.question_id] if step and step.question_id is not None else None
         )
         question = (
-            localize_question(next_definition, record.locale, self._reference_data)
+            localize_question(next_definition, record.locale, self._reference_data, answers)
             if next_definition is not None
             else None
         )
         return QuestionnaireProgress(
             application=record,
-            answered_questions=len(record.answers),
-            total_questions=len(QUESTIONNAIRE),
+            answered_questions=len(answers),
+            total_questions=self._planner.max_questions(answers),
             question=question,
+            adaptive=self._planner.adaptive,
+            finished_early=bool(step and step.finished_early)
+            or (
+                self._planner.adaptive
+                and record.status is ApplicationStatus.READY_FOR_REVIEW
+                and len(SCORED_QUESTIONS & answers.keys()) < len(SCORED_QUESTIONS)
+            ),
         )
 
     def save_answers(
@@ -159,12 +190,15 @@ class ApplicationService:
             )
             for answer in answers
         }
-        validate_answer_set({**existing.answers, **validated})
+        merged = {**existing.answers, **validated}
+        validate_answer_set(merged, self._reference_data)
+        merged = relevant_answers(merged)
+        complete = self._planner.is_complete(merged, application_id)
         try:
             self._repository.save_answers(
                 application_id,
                 validated,
-                required_questions=QUESTION_IDS,
+                complete=complete,
             )
         except RepositoryNotFoundError as error:
             raise ApplicationNotFoundError(str(application_id)) from error
@@ -184,8 +218,9 @@ class ApplicationService:
             created_at=_ensure_utc(application.created_at),
             updated_at=_ensure_utc(application.updated_at),
             next_action=application.next_action,
-            answers=known_answers(
-                [(answer.question_id, answer.value) for answer in application.answers]
+            # Answers to questions that no longer apply (or legacy questions) are ignored.
+            answers=relevant_answers(
+                known_answers([(answer.question_id, answer.value) for answer in application.answers])
             ),
         )
 

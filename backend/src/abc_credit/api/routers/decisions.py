@@ -44,6 +44,8 @@ def _response(record: DecisionRecord) -> DecisionResponse:
             if record.explanation
             else None
         ),
+        approved_loan_limit=record.approved_loan_limit,
+        approved_loan_basis=record.approved_loan_basis,  # type: ignore[arg-type]
     )
 
 

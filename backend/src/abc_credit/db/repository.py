@@ -72,9 +72,15 @@ class SQLAlchemyApplicationRepository:
         application_id: UUID,
         answers: dict[QuestionId, AnswerValue],
         *,
-        required_questions: frozenset[QuestionId],
+        complete: bool | None = None,
+        required_questions: frozenset[QuestionId] | None = None,
     ) -> ApplicationModel:
-        """Upsert validated answers and lifecycle state in one transaction."""
+        """Upsert validated answers and lifecycle state in one transaction.
+
+        ``complete`` says whether the questionnaire is finished (the question
+        planner decides; an adaptive chatbot may finish before every question).
+        For older callers, ``required_questions`` derives it from stored answers.
+        """
 
         with self._session_factory.begin() as session:
             statement = self._application_query(application_id).with_for_update()
@@ -105,14 +111,18 @@ class SQLAlchemyApplicationRepository:
 
             # Compare identifiers, not counts, so legacy answers from older questionnaires
             # (e.g. gender, net_salary) can never complete the current one.
-            stored_ids = {answer.question_id for answer in application.answers}
-            complete = {question.value for question in required_questions} <= stored_ids
+            if complete is None:
+                if required_questions is None:
+                    raise ValueError("pass complete or required_questions")
+                stored_ids = {answer.question_id for answer in application.answers}
+                complete = {question.value for question in required_questions} <= stored_ids
+            # No identity checks: a completed questionnaire is ready to submit.
             application.status = (
-                ApplicationStatus.AWAITING_VERIFICATION.value
+                ApplicationStatus.READY_FOR_REVIEW.value
                 if complete
                 else ApplicationStatus.COLLECTING_INFORMATION.value
             )
-            application.next_action = "verify_identity" if complete else "answer_questions"
+            application.next_action = "review_and_submit" if complete else "answer_questions"
             application.updated_at = timestamp
             application.audit_events.append(
                 AuditEventModel(
@@ -120,6 +130,7 @@ class SQLAlchemyApplicationRepository:
                     occurred_at=timestamp,
                     details={
                         "answer_count": len(answers),
+                        "question_ids": sorted(question_id.value for question_id in answers),
                         "completed": complete,
                         "resulting_status": application.status,
                     },
